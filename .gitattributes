@@ -1,0 +1,8 @@
+# Хранить файлы байт в байт, не менять переносы строк
+* -text
+
+# Бинарные ресурсы REDengine
+*.w2* binary
+*.xbm binary
+*.db binary
+*.spawntree binary
