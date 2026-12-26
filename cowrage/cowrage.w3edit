@@ -35,5 +35,12 @@
         "ep1",
         "bob"
     ],
-    "dirtyTileCellIndices": {}
+    "dirtyTileCellIndices": {
+        "levels\\prolog_village\\prolog_village.w2w": [
+            [
+                15,
+                15
+            ]
+        ]
+    }
 }

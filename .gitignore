@@ -8,3 +8,6 @@
 *.log
 *.tmp
 *.bak
+
+# Резервные копии Blender
+*.blend[0-9]*

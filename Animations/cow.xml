@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mesh>
+    <mesh_data autohideDistance="150.00" isTwoSided="false" useExtraStreams="false" mergeInGlobalShadowMesh="true" entityProxy="false">
+        <LODs>
+            <LOD_info distance="0.00" />
+            <LOD_info distance="12.00" />
+        </LODs>
+    </mesh_data>
+    <collision attenuation="-1.00" diagonalLimit="-1.00" swimmingRotationAxis="0" />
+    <materials>
+        <material name="Material0" local="true" base="engine\materials\graphs\pbr_std_colorshift.w2mg">
+            <param name="Diffuse" type="handle:ITexture" value="characters\models\animals\cow\model\t_02__cow_d01.xbm" />
+            <param name="Normal" type="handle:ITexture" value="characters\models\animals\cow\model\t_01__cow_n01.xbm" />
+            <param name="SpecularColor" type="Color" value="65; 58; 60; 255" />
+        </material>
+    </materials>
+</mesh>
