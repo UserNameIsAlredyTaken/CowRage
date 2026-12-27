@@ -1,0 +1,494 @@
+﻿// Settings of the mod. The values are in the file gameplay\cowrage\config.csv of the workspace: it is read again
+// every second while the game is running, scripts do not have to be reloaded.
+// The numbers here are used when the file or a line in it is missing. Settings that are rarely needed are only here;
+// to change one while the game is running, add its line to the file.
+// A new setting: a field with a default, a line in Set, a function at the end, a line in the file.
+
+class CCowRageConfig
+{
+	public var radius : float;
+	public var angle : float;
+	public var combatDistance : float;
+	public var forgetDistance : float;
+	public var startDistance : float;
+	public var stopDistance : float;
+	public var geraltSpeed : float;
+	public var walkPart : float;
+	public var walkTurn : float;
+	public var clearance : float;
+	public var attackDistance : float;
+	public var attackCount : int;
+	public var approachSpeed : float;
+	public var attackTurn : float;
+	public var swordDamage : float;
+	public var health : float;
+	public var deathAnim : name;
+	public var deathTime : float;
+	public var trueDeathAnim : name;
+	public var trueDeathTime : float;
+	public var reviveHealth : float;
+	public var reviveStartHealth : float;
+	public var reviveDelay : float;
+	public var reviveAnim : name;
+	public var reviveTime : float;
+	public var reviveDuration : float;
+	public var reviveDeathBlend : float;
+	public var attackCooldown : float;
+	public var attackAim : float;
+	public var approachTime : float;
+	public var pathScale : float;
+	public var pathStop : float;
+	public var pathCatchUp : float;
+	public var showZones : bool;
+	public var zoneAngle : float;
+	public var counterHits : int;
+	public var counterChance : float;
+	public var counterDamage : float;
+	public var counterTurn : float;
+	public var counterAnim : name;
+	public var counterZoneAngle : float;
+	public var sword : name;
+	public var raiseAnim : name;
+	public var raiseTime : float;
+	public var idleAnim : name;
+	public var attackAnim : name;
+	public var parryAnim : name;
+	public var hitLeftAnim : name;
+	public var hitRightAnim : name;
+	public var hitTime : float;
+	public var walkAnim : name;
+	public var walkBackAnim : name;
+	public var walkRightAnim : name;
+	public var walkLeftAnim : name;
+	public var walkAnimSpeed : float;
+	public var walkBackAnimSpeed : float;
+	public var walkRightAnimSpeed : float;
+	public var walkLeftAnimSpeed : float;
+	public var onlyWalk : bool;
+	public var walkMode : int;
+	public var walkStop : float;
+	public var walkStart : float;
+	public var walkTestTime : float;
+	public var runDistance : float;
+	public var walkDistance : float;
+	public var turnAngle : float;
+	public var speed : float;
+	public var brakeDistance : float;
+	public var seriesPause : float;
+	public var seriesDelay : float;
+	public var spinTime : float;
+	public var spinTurns : float;
+	public var flyTime : float;
+	public var flyHeight : float;
+	public var restTime : float;
+	public var damage : float;
+	public var hitRadius : float;
+
+	default radius = 7.0f;
+	default angle = 50.0f;
+	default combatDistance = 20.0f;
+	default forgetDistance = 40.0f;
+	default startDistance = 1.15f;
+	default stopDistance = 0.5f;
+	default geraltSpeed = 2.2f;
+	default walkPart = 0.7f;
+	default walkTurn = 180.0f;
+	default clearance = 2.5f;
+	default attackDistance = 2.0f;
+	default attackCount = 3;
+	default approachSpeed = 2.0f;
+	default attackTurn = 180.0f;
+	default swordDamage = 0.1f;
+	default health = 500.0f;			// 0 = as it is set in the entity
+	default deathAnim = 'death';
+	default deathTime = 1.767f;			// length of the animation, s
+	default trueDeathAnim = 'truedeath';	// all cows play it when the last one has fallen
+	default trueDeathTime = 1.2f;		// length of the animation, s
+	default reviveHealth = 0.5f;		// at the end of the animation
+	default reviveStartHealth = 0.1f;	// from the start of the animation to its 'heal' event
+	default reviveDelay = 10.0f;		// from the death to the start of the animation, s
+	default reviveAnim = 'resurect';
+	default reviveTime = 4.0f;			// length of the animation as it was exported, s
+	default reviveDuration = 4.0f;		// how long the cow really rises, s: the animation is played slower or faster
+	default reviveDeathBlend = 0.3f;	// from the pose in which the rising cow was killed to the death animation, s
+	default attackCooldown = 2.0f;
+	default attackAim = 15.0f;
+	default approachTime = 10.0f;
+	default pathScale = 1.0f;
+	default pathStop = 1.5f;
+	default pathCatchUp = 3.0f;
+	default showZones = true;
+	default zoneAngle = 60.0f;
+	default counterHits = 4;			// hits outside of the cow's own attack before the roll
+	default counterChance = 0.5f;
+	default counterDamage = 0.1f;
+	default counterTurn = 180.0f;		// only inside of the 'counter_turn' events
+	default counterAnim = 'cow_counter';	// needs a path in cow_paths.ws
+	default counterZoneAngle = 60.0f;	// only for the drawing, the same as rangeAngle of the zone cow_counter
+	default sword = 'NPC Rusty No Mans Land sword';
+	default raiseAnim = 'rasing';
+	default raiseTime = 1.33f;
+	default idleAnim = 'combat_idle';
+	default parryAnim = 'cow_parryreaction';	// after Geralt's counterattack, needs a path in cow_paths.ws
+	default hitLeftAnim = 'hit_l_add';	// Geralt's sword goes from left to right. Additive: lies over any other animation
+	default hitRightAnim = 'hit_r_add';	// from right to left
+	default hitTime = 0.667f;			// a new reaction does not begin earlier than this after the previous one, s; 0 = no reaction
+	default attackAnim = 'cow_attack_sword_simple';
+	default walkAnim = 'walk_f';
+	default walkBackAnim = 'walk_b';
+	default walkRightAnim = 'walk_r';
+	default walkLeftAnim = 'walk_l';
+	default walkAnimSpeed = 2.4f;
+	default walkBackAnimSpeed = 2.4f;
+	default walkRightAnimSpeed = 2.1f;
+	default walkLeftAnimSpeed = 2.1f;
+	default onlyWalk = true;
+	default walkMode = 0;
+	default walkStop = 2.0f;
+	default walkStart = 2.5f;
+	default walkTestTime = 2.0f;
+	default runDistance = 4.0f;
+	default walkDistance = 2.5f;
+	default turnAngle = 30.0f;
+	default speed = 10.0f;
+	default brakeDistance = 3.0f;
+	default seriesPause = 7.0f;
+	default seriesDelay = 1.0f;
+	default spinTime = 1.5f;
+	default spinTurns = 2.0f;
+	default flyTime = 0.5f;
+	default flyHeight = 2.5f;
+	default restTime = 5.0f;
+	default damage = 700.0f;
+	default hitRadius = 1.5f;
+
+	public var text     : string;		// all values as they are in the file, to notice changes
+	public var problem  : string;		// the first line that could not be used
+	public var nextRead : float;
+
+	// False = there is no such setting
+	private function Set( key : string, value : string, asName : name ) : bool
+	{
+		if ( key == "radius" ) { radius = Number( key, value, radius ); return true; }
+		if ( key == "angle" ) { angle = Number( key, value, angle ); return true; }
+		if ( key == "combatdistance" ) { combatDistance = Number( key, value, combatDistance ); return true; }
+		if ( key == "forgetdistance" ) { forgetDistance = Number( key, value, forgetDistance ); return true; }
+		if ( key == "startdistance" ) { startDistance = Number( key, value, startDistance ); return true; }
+		if ( key == "stopdistance" ) { stopDistance = Number( key, value, stopDistance ); return true; }
+		if ( key == "geraltspeed" ) { geraltSpeed = Number( key, value, geraltSpeed ); return true; }
+		if ( key == "walkpart" ) { walkPart = Number( key, value, walkPart ); return true; }
+		if ( key == "walkturn" ) { walkTurn = Number( key, value, walkTurn ); return true; }
+		if ( key == "clearance" ) { clearance = Number( key, value, clearance ); return true; }
+		if ( key == "attackdistance" ) { attackDistance = Number( key, value, attackDistance ); return true; }
+		if ( key == "attackcount" ) { attackCount = Max( 1, RoundMath( Number( key, value, attackCount ) ) ); return true; }
+		if ( key == "approachspeed" ) { approachSpeed = MaxF( 0.0f, Number( key, value, approachSpeed ) ); return true; }
+		if ( key == "attackturn" ) { attackTurn = MaxF( 0.0f, Number( key, value, attackTurn ) ); return true; }
+		if ( key == "sworddamage" ) { swordDamage = MaxF( 0.0f, Number( key, value, swordDamage ) ); return true; }
+		if ( key == "health" ) { health = MaxF( 0.0f, Number( key, value, health ) ); return true; }
+		if ( key == "deathanim" ) { deathAnim = Word( key, value, asName, deathAnim ); return true; }
+		if ( key == "deathtime" ) { deathTime = MaxF( 0.0f, Number( key, value, deathTime ) ); return true; }
+		if ( key == "truedeathanim" ) { trueDeathAnim = Word( key, value, asName, trueDeathAnim ); return true; }
+		if ( key == "truedeathtime" ) { trueDeathTime = MaxF( 0.0f, Number( key, value, trueDeathTime ) ); return true; }
+		if ( key == "revivehealth" ) { reviveHealth = ClampF( Number( key, value, reviveHealth ), 0.01f, 1.0f ); return true; }
+		if ( key == "revivestarthealth" ) { reviveStartHealth = ClampF( Number( key, value, reviveStartHealth ), 0.01f, 1.0f ); return true; }
+		if ( key == "revivedelay" ) { reviveDelay = MaxF( 0.0f, Number( key, value, reviveDelay ) ); return true; }
+		if ( key == "reviveanim" ) { reviveAnim = Word( key, value, asName, reviveAnim ); return true; }
+		if ( key == "revivetime" ) { reviveTime = MaxF( 0.0f, Number( key, value, reviveTime ) ); return true; }
+		if ( key == "reviveduration" ) { reviveDuration = MaxF( 0.1f, Number( key, value, reviveDuration ) ); return true; }
+		if ( key == "revivedeathblend" ) { reviveDeathBlend = MaxF( 0.0f, Number( key, value, reviveDeathBlend ) ); return true; }
+		if ( key == "attackcooldown" ) { attackCooldown = Number( key, value, attackCooldown ); return true; }
+		if ( key == "attackaim" ) { attackAim = Number( key, value, attackAim ); return true; }
+		if ( key == "approachtime" ) { approachTime = Number( key, value, approachTime ); return true; }
+		if ( key == "pathscale" ) { pathScale = Number( key, value, pathScale ); return true; }
+		if ( key == "pathstop" ) { pathStop = Number( key, value, pathStop ); return true; }
+		if ( key == "pathcatchup" ) { pathCatchUp = Number( key, value, pathCatchUp ); return true; }
+		if ( key == "showzones" ) { showZones = Flag( key, value, showZones ); return true; }
+		if ( key == "zoneangle" ) { zoneAngle = Number( key, value, zoneAngle ); return true; }
+		if ( key == "counterhits" ) { counterHits = Max( 1, RoundMath( Number( key, value, counterHits ) ) ); return true; }
+		if ( key == "counterchance" ) { counterChance = ClampF( Number( key, value, counterChance ), 0.0f, 1.0f ); return true; }
+		if ( key == "counterdamage" ) { counterDamage = MaxF( 0.0f, Number( key, value, counterDamage ) ); return true; }
+		if ( key == "counterturn" ) { counterTurn = MaxF( 0.0f, Number( key, value, counterTurn ) ); return true; }
+		if ( key == "counteranim" ) { counterAnim = Word( key, value, asName, counterAnim ); return true; }
+		if ( key == "counterzoneangle" ) { counterZoneAngle = Number( key, value, counterZoneAngle ); return true; }
+		if ( key == "sword" ) { sword = Word( key, value, asName, sword ); return true; }
+		if ( key == "raiseanim" ) { raiseAnim = Word( key, value, asName, raiseAnim ); return true; }
+		if ( key == "raisetime" ) { raiseTime = Number( key, value, raiseTime ); return true; }
+		if ( key == "idleanim" ) { idleAnim = Word( key, value, asName, idleAnim ); return true; }
+		if ( key == "parryanim" ) { parryAnim = Word( key, value, asName, parryAnim ); return true; }
+		if ( key == "hitleftanim" ) { hitLeftAnim = Word( key, value, asName, hitLeftAnim ); return true; }
+		if ( key == "hitrightanim" ) { hitRightAnim = Word( key, value, asName, hitRightAnim ); return true; }
+		if ( key == "hittime" ) { hitTime = MaxF( 0.0f, Number( key, value, hitTime ) ); return true; }
+		if ( key == "attackanim" ) { attackAnim = Word( key, value, asName, attackAnim ); return true; }
+		if ( key == "walkanim" ) { walkAnim = Word( key, value, asName, walkAnim ); return true; }
+		if ( key == "walkbackanim" ) { walkBackAnim = Word( key, value, asName, walkBackAnim ); return true; }
+		if ( key == "walkrightanim" ) { walkRightAnim = Word( key, value, asName, walkRightAnim ); return true; }
+		if ( key == "walkleftanim" ) { walkLeftAnim = Word( key, value, asName, walkLeftAnim ); return true; }
+		if ( key == "walkanimspeed" ) { walkAnimSpeed = MaxF( 0.01f, Number( key, value, walkAnimSpeed ) ); return true; }
+		if ( key == "walkbackanimspeed" ) { walkBackAnimSpeed = MaxF( 0.01f, Number( key, value, walkBackAnimSpeed ) ); return true; }
+		if ( key == "walkrightanimspeed" ) { walkRightAnimSpeed = MaxF( 0.01f, Number( key, value, walkRightAnimSpeed ) ); return true; }
+		if ( key == "walkleftanimspeed" ) { walkLeftAnimSpeed = MaxF( 0.01f, Number( key, value, walkLeftAnimSpeed ) ); return true; }
+		if ( key == "onlywalk" ) { onlyWalk = Flag( key, value, onlyWalk ); return true; }
+		if ( key == "walkmode" ) { walkMode = RoundMath( Number( key, value, walkMode ) ); return true; }
+		if ( key == "walkstop" ) { walkStop = Number( key, value, walkStop ); return true; }
+		if ( key == "walkstart" ) { walkStart = Number( key, value, walkStart ); return true; }
+		if ( key == "walktesttime" ) { walkTestTime = Number( key, value, walkTestTime ); return true; }
+		if ( key == "rundistance" ) { runDistance = Number( key, value, runDistance ); return true; }
+		if ( key == "walkdistance" ) { walkDistance = Number( key, value, walkDistance ); return true; }
+		if ( key == "turnangle" ) { turnAngle = Number( key, value, turnAngle ); return true; }
+		if ( key == "speed" ) { speed = Number( key, value, speed ); return true; }
+		if ( key == "brakedistance" ) { brakeDistance = MaxF( 0.01f, Number( key, value, brakeDistance ) ); return true; }
+		if ( key == "seriespause" ) { seriesPause = Number( key, value, seriesPause ); return true; }
+		if ( key == "seriesdelay" ) { seriesDelay = Number( key, value, seriesDelay ); return true; }
+		if ( key == "spintime" ) { spinTime = MaxF( 0.01f, Number( key, value, spinTime ) ); return true; }
+		if ( key == "spinturns" ) { spinTurns = Number( key, value, spinTurns ); return true; }
+		if ( key == "flytime" ) { flyTime = MaxF( 0.01f, Number( key, value, flyTime ) ); return true; }
+		if ( key == "flyheight" ) { flyHeight = Number( key, value, flyHeight ); return true; }
+		if ( key == "resttime" ) { restTime = Number( key, value, restTime ); return true; }
+		if ( key == "damage" ) { damage = Number( key, value, damage ); return true; }
+		if ( key == "hitradius" ) { hitRadius = Number( key, value, hitRadius ); return true; }
+		return false;
+	}
+
+	private function Bad( key : string, value : string )
+	{
+		if ( problem == "" )
+			problem = key + "=" + value;
+	}
+
+	// "1,5" is the same as "1.5"
+	private function Number( key : string, value : string, old : float ) : float
+	{
+		value = StrReplace( value, ",", "." );
+		if ( value == "" || StrFindFirst( "0123456789.-", StrLeft( value, 1 ) ) < 0 )
+		{
+			Bad( key, value );
+			return old;
+		}
+		return StringToFloat( value, old );
+	}
+
+	private function Flag( key : string, value : string, old : bool ) : bool
+	{
+		value = StrLower( value );
+		if ( value == "true" || value == "1" )
+			return true;
+		if ( value == "false" || value == "0" )
+			return false;
+		Bad( key, value );
+		return old;
+	}
+
+	// The engine makes the name from the text exactly as it is in the file, so spaces around it are an error
+	private function Word( key : string, value : string, asName : name, old : name ) : name
+	{
+		if ( value == "" || NameToString( asName ) != value )
+		{
+			Bad( key, value );
+			return old;
+		}
+		return asName;
+	}
+
+	private function Trim( value : string ) : string
+	{
+		while ( StrLen( value ) > 0 && ( StrLeft( value, 1 ) == " " || StrLeft( value, 1 ) == StrChar( 9 ) ) )
+			value = StrRight( value, StrLen( value ) - 1 );
+		while ( StrLen( value ) > 0 && ( StrRight( value, 1 ) == " " || StrRight( value, 1 ) == StrChar( 9 ) ) )
+			value = StrLeft( value, StrLen( value ) - 1 );
+		return value;
+	}
+
+	public function Fill( table : C2dArray )
+	{
+		var i     : int;
+		var key   : string;
+		var value : string;
+
+		text = CowRageConfigText( table );
+		for ( i = 0; i < table.GetNumRows(); i += 1 )
+		{
+			key = Trim( table.GetValueAt( 0, i ) );
+			if ( key == "" || StrLeft( key, 1 ) == "#" )
+				continue;
+			value = Trim( table.GetValueAt( 1, i ) );
+			if ( !Set( StrLower( key ), value, table.GetValueAtAsName( 1, i ) ) )
+				Bad( key, value );
+		}
+	}
+}
+
+@addField(CR4Player)
+var cowRageConfig : CCowRageConfig;
+
+// "" = the file has no settings, for example it is being saved right now
+function CowRageConfigText( table : C2dArray ) : string
+{
+	var i   : int;
+	var key : string;
+	var res : string;
+
+	for ( i = 0; i < table.GetNumRows(); i += 1 )
+	{
+		key = table.GetValueAt( 0, i );
+		if ( key != "" && StrLeft( key, 1 ) != "#" )
+			res = res + key + "=" + table.GetValueAt( 1, i ) + ";";
+	}
+	return res;
+}
+
+// LoadCSVDirect opens the file on the disk every time, LoadCSV would keep the first version in memory.
+// Returns what happened, for cowconfig.
+function CowRageReadConfig() : string
+{
+	var geralt : CR4Player;
+	var table  : C2dArray;
+	var old    : CCowRageConfig;
+	var fresh  : CCowRageConfig;
+	var text   : string;
+
+	geralt = thePlayer;
+	old = geralt.cowRageConfig;
+	table = LoadCSVDirect( "gameplay\cowrage\config.csv", "=" );
+	if ( table )
+		text = CowRageConfigText( table );
+
+	if ( old )
+	{
+		old.nextRead = theGame.GetEngineTimeAsSeconds() + 1.0f;
+		if ( text == "" )
+			return "cows: the config file is not found or empty";
+		if ( text == old.text )
+			return CowRageConfigState( old );
+	}
+
+	fresh = new CCowRageConfig in geralt;
+	fresh.nextRead = theGame.GetEngineTimeAsSeconds() + 1.0f;
+	if ( text != "" )
+		fresh.Fill( table );
+	geralt.cowRageConfig = fresh;
+
+	// a value changed in the file is stronger than the one given in the console before
+	if ( old )
+	{
+		if ( old.radius != fresh.radius )
+			geralt.cowRageRadius = 0.0f;
+		if ( old.angle != fresh.angle )
+			geralt.cowRageAngle = 0.0f;
+		if ( old.walkPart != fresh.walkPart )
+			geralt.cowRageWalkPart = 0.0f;
+		if ( old.showZones != fresh.showZones )
+		{
+			geralt.cowRageZonesMode = 0;
+			theGame.SetShowFlag( SHOW_AIRanges, fresh.showZones );
+		}
+	}
+
+	if ( text == "" )
+		text = "cows: the config file is not found or empty, default settings are used";
+	else
+		text = CowRageConfigState( fresh );
+	LogChannel( 'CowRage', text );
+	if ( old || fresh.problem != "" || fresh.text == "" )
+		theGame.GetGuiManager().ShowNotification( text );
+	return text;
+}
+
+function CowRageConfigState( config : CCowRageConfig ) : string
+{
+	if ( config.problem != "" )
+		return "cows: config loaded, but this line is wrong: " + config.problem;
+	return "cows: config loaded";
+}
+
+function CowRageConfig() : CCowRageConfig
+{
+	if ( !thePlayer.cowRageConfig || theGame.GetEngineTimeAsSeconds() >= thePlayer.cowRageConfig.nextRead )
+		CowRageReadConfig();
+	return thePlayer.cowRageConfig;
+}
+
+// Reads the file at once and shows whether it is fine
+exec function cowconfig()
+{
+	theGame.GetGuiManager().ShowNotification( CowRageReadConfig() );
+}
+
+// ---------------------------------------------------------------- settings for the other scripts
+
+function CowRageRadius() : float { return CowRageConfig().radius; }
+function CowRageAngle() : float { return CowRageConfig().angle; }
+function CowRageCombatDistance() : float { return CowRageConfig().combatDistance; }
+function CowRageForgetDistance() : float { return CowRageConfig().forgetDistance; }
+function CowRageStartDistance() : float { return CowRageConfig().startDistance; }
+function CowRageStopDistance() : float { return CowRageConfig().stopDistance; }
+function CowRageGeraltSpeed() : float { return CowRageConfig().geraltSpeed; }
+function CowRageWalkPart() : float { return CowRageConfig().walkPart; }
+function CowRageWalkTurn() : float { return CowRageConfig().walkTurn; }
+function CowRageClearance() : float { return CowRageConfig().clearance; }
+function CowRageAttackDistance() : float { return CowRageConfig().attackDistance; }
+function CowRageAttackCount() : int { return CowRageConfig().attackCount; }
+function CowRageApproachSpeed() : float { return CowRageConfig().approachSpeed; }
+function CowRageAttackTurn() : float { return CowRageConfig().attackTurn; }
+function CowRageSwordDamage() : float { return CowRageConfig().swordDamage; }
+function CowRageHealth() : float { return CowRageConfig().health; }
+function CowRageDeathAnim() : name { return CowRageConfig().deathAnim; }
+function CowRageDeathTime() : float { return CowRageConfig().deathTime; }
+function CowRageTrueDeathAnim() : name { return CowRageConfig().trueDeathAnim; }
+function CowRageTrueDeathTime() : float { return CowRageConfig().trueDeathTime; }
+function CowRageReviveHealth() : float { return CowRageConfig().reviveHealth; }
+function CowRageReviveStartHealth() : float { return MinF( CowRageConfig().reviveStartHealth, CowRageConfig().reviveHealth ); }
+function CowRageReviveDelay() : float { return CowRageConfig().reviveDelay; }
+function CowRageReviveAnim() : name { return CowRageConfig().reviveAnim; }
+function CowRageReviveTime() : float { return CowRageConfig().reviveTime; }
+function CowRageReviveDuration() : float { return CowRageConfig().reviveDuration; }
+function CowRageReviveDeathBlend() : float { return CowRageConfig().reviveDeathBlend; }
+function CowRageAttackCooldown() : float { return CowRageConfig().attackCooldown; }
+function CowRageAttackAim() : float { return CowRageConfig().attackAim; }
+function CowRageApproachTime() : float { return CowRageConfig().approachTime; }
+function CowRagePathScale() : float { return CowRageConfig().pathScale; }
+function CowRagePathStop() : float { return CowRageConfig().pathStop; }
+function CowRagePathCatchUp() : float { return CowRageConfig().pathCatchUp; }
+function CowRageShowZones() : bool { return CowRageConfig().showZones; }
+function CowRageZoneAngle() : float { return CowRageConfig().zoneAngle; }
+function CowRageCounterHits() : int { return CowRageConfig().counterHits; }
+function CowRageCounterChance() : float { return CowRageConfig().counterChance; }
+function CowRageCounterDamage() : float { return CowRageConfig().counterDamage; }
+function CowRageCounterTurn() : float { return CowRageConfig().counterTurn; }
+function CowRageCounterAnim() : name { return CowRageConfig().counterAnim; }
+function CowRageCounterZoneAngle() : float { return CowRageConfig().counterZoneAngle; }
+function CowRageSword() : name { return CowRageConfig().sword; }
+function CowRageRaiseAnim() : name { return CowRageConfig().raiseAnim; }
+function CowRageRaiseTime() : float { return CowRageConfig().raiseTime; }
+function CowRageIdleAnim() : name { return CowRageConfig().idleAnim; }
+function CowRageParryAnim() : name { return CowRageConfig().parryAnim; }
+function CowRageHitLeftAnim() : name { return CowRageConfig().hitLeftAnim; }
+function CowRageHitRightAnim() : name { return CowRageConfig().hitRightAnim; }
+function CowRageHitTime() : float { return CowRageConfig().hitTime; }
+function CowRageAttackAnim() : name { return CowRageConfig().attackAnim; }
+function CowRageWalkAnim() : name { return CowRageConfig().walkAnim; }
+function CowRageWalkBackAnim() : name { return CowRageConfig().walkBackAnim; }
+function CowRageWalkRightAnim() : name { return CowRageConfig().walkRightAnim; }
+function CowRageWalkLeftAnim() : name { return CowRageConfig().walkLeftAnim; }
+function CowRageWalkAnimSpeed() : float { return CowRageConfig().walkAnimSpeed; }
+function CowRageWalkBackAnimSpeed() : float { return CowRageConfig().walkBackAnimSpeed; }
+function CowRageWalkRightAnimSpeed() : float { return CowRageConfig().walkRightAnimSpeed; }
+function CowRageWalkLeftAnimSpeed() : float { return CowRageConfig().walkLeftAnimSpeed; }
+function CowRageOnlyWalk() : bool { return CowRageConfig().onlyWalk; }
+function CowRageWalkMode() : int { return CowRageConfig().walkMode; }
+function CowRageWalkStop() : float { return CowRageConfig().walkStop; }
+function CowRageWalkStart() : float { return CowRageConfig().walkStart; }
+function CowRageWalkTestTime() : float { return CowRageConfig().walkTestTime; }
+function CowRageRunDistance() : float { return CowRageConfig().runDistance; }
+function CowRageWalkDistance() : float { return CowRageConfig().walkDistance; }
+function CowRageTurnAngle() : float { return CowRageConfig().turnAngle; }
+function CowRageSpeed() : float { return CowRageConfig().speed; }
+function CowRageBrakeDistance() : float { return CowRageConfig().brakeDistance; }
+function CowRageSeriesPause() : float { return CowRageConfig().seriesPause; }
+function CowRageSeriesDelay() : float { return CowRageConfig().seriesDelay; }
+function CowRageSpinTime() : float { return CowRageConfig().spinTime; }
+function CowRageSpinTurns() : float { return CowRageConfig().spinTurns; }
+function CowRageFlyTime() : float { return CowRageConfig().flyTime; }
+function CowRageFlyHeight() : float { return CowRageConfig().flyHeight; }
+function CowRageRestTime() : float { return CowRageConfig().restTime; }
+function CowRageDamage() : float { return CowRageConfig().damage; }
+function CowRageHitRadius() : float { return CowRageConfig().hitRadius; }

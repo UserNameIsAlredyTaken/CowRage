@@ -5,7 +5,11 @@
 # После перезапуска Blender скрипт нужно запустить снова, цифры при этом сохраняются в сцене.
 #
 # Скрипт ничего не добавляет в сцену и не меняет анимацию: зона только рисуется поверх.
-# Зона движется по полу и поворачивается вместе с костью Root, как в игре. Высота и наклоны Root на неё не влияют.
+# Зона движется по полу и поворачивается как корова в игре. Высота и наклоны костей на неё не влияют.
+# Какая кость ведёт корову по полу, выбирается на панели: она должна совпадать с MOVE_BONE в export_path.py.
+#
+# Бокс в игре (CBoxAttackRange): rangeMax - длина вперёд от position, rangeWidth - вся ширина, поровну влево и вправо,
+# height - вся высота, поровну вверх и вниз от position. Для попадания Геральту достаточно коснуться бокса краем.
 
 import math
 
@@ -16,6 +20,8 @@ from mathutils import Euler, Matrix, Quaternion, Vector
 
 KEY = "cow_attack_zone_draw"
 SEGMENTS = 24
+GERALT_RADIUS = 0.4     # примерный размер Геральта в игре, м
+GERALT_HEIGHT = 1.8
 
 GREY = (0.6, 0.6, 0.6)
 YELLOW = (1.0, 0.85, 0.0)
@@ -35,16 +41,16 @@ def find_geralt(scene):
     return next((o for o in col.objects if o.type == 'ARMATURE'), None) if col else None
 
 
-def root_at(cow, frame):
-    """Матрица Root в пространстве скелета на любом кадре, по ключам, без перемотки сцены."""
-    root = cow.pose.bones["Root"]
+def bone_at(cow, name, frame):
+    """Матрица кости в пространстве скелета на любом кадре, по ключам, без перемотки сцены."""
+    root = cow.pose.bones[name]
     action = cow.animation_data.action if cow.animation_data else None
 
     def value(prop, now):
         now = list(now)
         if action:
             for i in range(len(now)):
-                c = action.fcurves.find('pose.bones["Root"].' + prop, index=i)
+                c = action.fcurves.find('pose.bones["%s"].' % name + prop, index=i)
                 if c:
                     now[i] = c.evaluate(frame)
         return now
@@ -58,15 +64,21 @@ def root_at(cow, frame):
         rot = Quaternion(a[1:], a[0])
     else:
         rot = Euler(value("rotation_euler", root.rotation_euler), root.rotation_mode).to_quaternion()
-    return root.bone.matrix_local @ Matrix.LocRotScale(Vector(loc), rot, Vector(scale))
+    basis = Matrix.LocRotScale(Vector(loc), rot, Vector(scale))
+    if root.parent is None:
+        return root.bone.matrix_local @ basis
+    rest = root.parent.bone.matrix_local.inverted() @ root.bone.matrix_local
+    return bone_at(cow, root.parent.name, frame) @ rest @ basis
 
 
-def place(cow, scene, m):
-    """Где в сцене стоит корова из игры: тот же расчёт, что в export_path.py."""
-    base = root_at(cow, scene.frame_start)
+def place(cow, scene, m, lead):
+    """Где в сцене стоит корова из игры: тот же расчёт, что в export_path.py.
+    m - матрица Root, от неё берётся поворот; lead - матрица кости, которая ведёт корову по полу."""
+    base = bone_at(cow, "Root", scene.frame_start)
+    base_lead = bone_at(cow, scene.cow_zone.move_bone, scene.frame_start)
     q = m.to_quaternion() @ base.to_quaternion().inverted()
     turn = Matrix.Rotation(2.0 * math.atan2(q.z, q.w), 4, 'Z')
-    shift = m.translation - turn @ base.translation
+    shift = lead.translation - turn @ base_lead.translation
     shift.z = 0.0
     return cow.matrix_world @ Matrix.Translation(shift) @ turn
 
@@ -82,17 +94,23 @@ def current_zone(scene):
     frame = scene.frame_current
     if frame > z.event_end:
         state = 'AFTER'
-        m = place(cow, scene, root_at(cow, z.event_end))
+        m = place(cow, scene, bone_at(cow, "Root", z.event_end), bone_at(cow, z.move_bone, z.event_end))
     else:
         state = 'EVENT' if frame >= z.event_start else 'BEFORE'
-        m = place(cow, scene, cow.pose.bones["Root"].matrix)
+        m = place(cow, scene, cow.pose.bones["Root"].matrix, cow.pose.bones[z.move_bone].matrix)
 
     inside, dist = None, None
     geralt = find_geralt(scene)
     if geralt:
         p = m.inverted() @ geralt.matrix_world.translation
+        up = p.z - z.position[2]
         p = Vector((p.x - z.position[0], p.y - z.position[1]))
         dist = p.length
+        if z.kind == 'BOX':
+            near = Vector((max(-z.range_width / 2, min(p.x, z.range_width / 2)), max(0.0, min(p.y, z.range_max))))
+            inside = ((p - near).length <= GERALT_RADIUS
+                      and up <= z.height / 2 and up + GERALT_HEIGHT >= -z.height / 2)
+            return m, state, inside, dist
         angle = abs(math.degrees(math.atan2(p.x, p.y)))
         inside = dist <= z.range_max and angle <= z.range_angle / 2 + 1e-4
     return m, state, inside, dist
@@ -107,8 +125,24 @@ def sector(z):
     return out
 
 
+def box_shape(z, m):
+    """То же для бокса: от position вперёд на rangeMax."""
+    x, y, h = z.range_width / 2, z.range_max, z.height / 2
+    p = Vector(z.position)
+    low = [p + Vector(v) for v in ((-x, 0.0, -h), (x, 0.0, -h), (x, y, -h), (-x, y, -h))]
+    high = [v + Vector((0.0, 0.0, 2 * h)) for v in low]
+    lines = []
+    for i in range(4):
+        k = (i + 1) % 4
+        lines += [low[i], low[k], high[i], high[k], low[i], high[i]]
+    tris = [low[0], low[1], low[2], low[0], low[2], low[3]]
+    return [m @ v for v in lines], [m @ v for v in tris]
+
+
 def shape(z, m):
     """Линии и заливка нижней стороны в координатах сцены."""
+    if z.kind == 'BOX':
+        return box_shape(z, m)
     center = Vector(z.position)
     half = Vector((0.0, 0.0, z.height / 2))
     arc = sector(z)
@@ -170,6 +204,12 @@ def redraw(self, context):
 class CowZoneSettings(bpy.types.PropertyGroup):
     show: bpy.props.BoolProperty(name="Показывать зону", default=True, update=redraw)
     show_before: bpy.props.BoolProperty(name="И до начала события", default=True, update=redraw)
+    kind: bpy.props.EnumProperty(name="Форма", items=(
+        ('CONE', "Конус", "CConeAttackRange"), ('BOX', "Бокс", "CBoxAttackRange")), default='CONE', update=redraw)
+    move_bone: bpy.props.EnumProperty(name="Ведёт корову", items=(
+        ('Root', "Root", 'Как MOVE_BONE = "Root" в export_path.py'),
+        ('pelvis', "pelvis", 'Как MOVE_BONE = "pelvis" в export_path.py')), default='Root', update=redraw)
+    range_width: bpy.props.FloatProperty(name="rangeWidth", default=1.0, min=0.05, max=20.0, step=5, precision=2, update=redraw)
     range_max: bpy.props.FloatProperty(name="rangeMax", default=1.6, min=0.1, max=20.0, step=5, precision=2, update=redraw)
     range_angle: bpy.props.FloatProperty(name="rangeAngle", default=60.0, min=1.0, max=360.0, step=100, precision=0, update=redraw)
     height: bpy.props.FloatProperty(name="height", default=0.9, min=0.1, max=10.0, step=5, precision=2, update=redraw)
@@ -188,7 +228,8 @@ def numbers(scene):
     z = scene.cow_zone
     start, duration = times(scene)
     return "\n".join([
-        "rangeMax %.2f" % z.range_max, "rangeAngle %.0f" % z.range_angle, "height %.2f" % z.height,
+        "rangeMax %.2f" % z.range_max,
+        "rangeWidth %.2f" % z.range_width if z.kind == 'BOX' else "rangeAngle %.0f" % z.range_angle, "height %.2f" % z.height,
         "position X %.2f  Y %.2f  Z %.2f" % tuple(z.position),
         "startTime %.3f" % start, "duration %.3f" % duration])
 
@@ -216,12 +257,17 @@ class VIEW3D_PT_cow_zone(bpy.types.Panel):
         ui = self.layout
         ui.prop(z, "show")
         ui.prop(z, "show_before")
+        row = ui.row()
+        row.prop(z, "kind", expand=True)
+        ui.label(text="Кость, которая ведёт корову:")
+        row = ui.row()
+        row.prop(z, "move_bone", expand=True)
 
         box = ui.box()
         box.label(text="Зона, поля в cow_base.w2ent")
         col = box.column(align=True)
         col.prop(z, "range_max")
-        col.prop(z, "range_angle")
+        col.prop(z, "range_width" if z.kind == 'BOX' else "range_angle")
         col.prop(z, "height")
         col = box.column(align=True)
         col.label(text="position")
@@ -257,6 +303,18 @@ class VIEW3D_PT_cow_zone(bpy.types.Panel):
 CLASSES = (CowZoneSettings, CowZoneCopy, VIEW3D_PT_cow_zone)
 
 
+def first_values(scene):
+    """В сцене контратаки, пока там ничего не настроено: бокс с цифрами нового CBoxAttackRange из REDkit."""
+    z = scene.cow_zone
+    if "cow_counter" not in bpy.path.basename(bpy.data.filepath) or z.is_property_set("kind"):
+        return
+    fps = scene.render.fps / scene.render.fps_base
+    z.kind, z.move_bone = 'BOX', 'pelvis'
+    z.range_max, z.range_width, z.height, z.position = 2.5, 1.0, 4.0, (0.0, 0.0, 0.0)
+    z.event_start = scene.frame_start + round(0.843 * fps)
+    z.event_end = scene.frame_start + round(1.057 * fps)
+
+
 def register():
     space = bpy.app.driver_namespace
     if KEY in space:
@@ -273,6 +331,7 @@ def register():
         bpy.utils.register_class(c)
         space["cow_zone_" + c.__name__] = c
     bpy.types.Scene.cow_zone = bpy.props.PointerProperty(type=CowZoneSettings)
+    first_values(bpy.context.scene)
     space[KEY] = bpy.types.SpaceView3D.draw_handler_add(draw, (), 'WINDOW', 'POST_VIEW')
 
     for window in bpy.context.window_manager.windows:

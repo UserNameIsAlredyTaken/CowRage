@@ -1,9 +1,15 @@
-// Test: shows the damage zone of attacks. Cows of the squad: always, see CowRageShowZones in cow_squad.ws.
+﻿// Test: shows the damage zone of attacks of the squad cows. Console command cowzones turns it on and off,
+// ShowZones in the config file is the state at the start of the game.
 // A bandit with a sword: console command banditzone
 //
 // Yellow = the attack event is running, there is no damage yet, Geralt is outside of the zone.
 // Red    = the same, but Geralt is in the zone: he is hit if he stays there until the end of the event.
 // White  = the zone at the moment of the hit, stays where it was for a second.
+
+import class CBoxAttackRange extends CAIAttackRange
+{
+	import var rangeWidth : float;
+}
 
 @addField(CNewNPC)
 var cowRageZoneShown : bool;			// this npc draws its zone
@@ -25,6 +31,39 @@ var cowRageZoneHeading : float;
 
 @addField(CNewNPC)
 var cowRageZoneEnd : float;				// when the white zone disappears
+
+@addField(CR4Player)
+var cowRageZonesMode : int;				// 0 = as in the config file, 1 = on, 2 = off; lasts until the game is stopped
+
+function CowRageZonesNow() : bool
+{
+	if ( thePlayer.cowRageZonesMode == 0 )
+		return CowRageShowZones();
+	return thePlayer.cowRageZonesMode == 1;
+}
+
+function CowRageSetZones( enable : bool )
+{
+	var geralt : CR4Player;
+
+	geralt = thePlayer;
+	if ( enable )
+		geralt.cowRageZonesMode = 1;
+	else
+		geralt.cowRageZonesMode = 2;
+	theGame.SetShowFlag( SHOW_AIRanges, enable );
+}
+
+// Turns the drawing of all zones on and off, the damage does not change
+exec function cowzones()
+{
+	CowRageSetZones( !CowRageZonesNow() );
+
+	if ( CowRageZonesNow() )
+		theGame.GetGuiManager().ShowNotification( "attack zones: on" );
+	else
+		theGame.GetGuiManager().ShowNotification( "attack zones: off" );
+}
 
 exec function banditzone()
 {
@@ -55,6 +94,7 @@ exec function banditzone()
 	}
 
 	bandit.SetTemporaryAttitudeGroup( 'hostile_to_player', AGP_Default );
+	CowRageSetZones( true );
 	bandit.CowRageShowZone();
 }
 
@@ -63,7 +103,8 @@ function CowRageShowZone()
 {
 	cowRageZoneShown = true;
 	EnableVisualDebug( SHOW_AIRanges, true );
-	theGame.SetShowFlag( SHOW_AIRanges, true );
+	if ( CowRageZonesNow() )
+		theGame.SetShowFlag( SHOW_AIRanges, true );
 }
 
 @wrapMethod(CNewNPC)
@@ -71,7 +112,7 @@ function OnVisualDebug( frame : CScriptedRenderFrame, flag : EShowFlags )
 {
 	wrappedMethod( frame, flag );
 
-	if ( cowRageZoneShown && flag == SHOW_AIRanges )
+	if ( cowRageZoneShown && flag == SHOW_AIRanges && CowRageZonesNow() )
 		CowRageDrawZone( frame );
 }
 
@@ -120,13 +161,50 @@ function CowRageDrawZone( frame : CScriptedRenderFrame )
 
 // Full angle of the zone. Scripts cannot read it from the zone, so it is copied here from the template.
 // All sword attacks of this bandit use NarrowSlash160.
-function CowRageZoneAngle( zone : name ) : float
+function CowRageAngleOfZone( zone : name ) : float
 {
 	if ( zone == 'NarrowSlash160' )
 		return 60.0f;
 	if ( zone == 'cow_sword' )
-		return 60.0f;		// must be the same as rangeAngle of this zone in cow_base.w2ent
+		return CowRageZoneAngle();
+	if ( zone == 'cow_counter' )
+		return CowRageCounterZoneAngle();
 	return 0.0f;
+}
+
+// The box begins at "position" and goes forward for rangeMax, half of the width is on each side,
+// half of the height is above and below. All sizes are read from the zone itself.
+@addMethod(CNewNPC)
+function CowRageDrawBox( frame : CScriptedRenderFrame, color : Color, box : CBoxAttackRange )
+{
+	var front   : Vector;
+	var right   : Vector;
+	var up      : Vector;
+	var center  : Vector;
+	var corners : array< Vector >;
+	var i       : int;
+	var k       : int;
+
+	front = VecFromHeading( cowRageZoneHeading + box.angleOffset );
+	right.X = front.Y;
+	right.Y = -front.X;
+	up = Vector( 0.0f, 0.0f, box.height * 0.5f );
+	center = cowRageZonePos + right * box.position.X + front * box.position.Y;
+	center.Z += box.position.Z;
+	right = right * ( box.rangeWidth * 0.5f );
+	front = front * box.rangeMax;
+
+	corners.PushBack( center - right );
+	corners.PushBack( center + right );
+	corners.PushBack( center + right + front );
+	corners.PushBack( center - right + front );
+	for ( i = 0; i < 4; i += 1 )
+	{
+		k = ( i + 1 ) % 4;
+		frame.DrawLine( corners[i] - up, corners[k] - up, color );
+		frame.DrawLine( corners[i] + up, corners[k] + up, color );
+		frame.DrawLine( corners[i] - up, corners[i] + up, color );
+	}
 }
 
 @addMethod(CNewNPC)
@@ -145,7 +223,12 @@ function CowRageDrawSector( frame : CScriptedRenderFrame, color : Color, text : 
 	frame.DrawText( NameToString( cowRageZoneName ) + ": " + text, cowRageZonePos + Vector( 0.0f, 0.0f, 2.2f ), color );
 
 	range = theGame.GetAttackRangeForEntity( this, cowRageZoneName );
-	angle = CowRageZoneAngle( cowRageZoneName );
+	if ( (CBoxAttackRange)range )
+	{
+		CowRageDrawBox( frame, color, (CBoxAttackRange)range );
+		return;
+	}
+	angle = CowRageAngleOfZone( cowRageZoneName );
 	if ( !range || angle <= 0.0f )
 		return;
 
