@@ -1,4 +1,4 @@
-// The outline of a lying cow, seen from above. Every bone carries a box around its part of the mesh (measured in Blender
+﻿// The outline of a lying cow, seen from above. Every bone carries a box around its part of the mesh (measured in Blender
 // on t_02__cow_lod0), so the outline follows the real pose of the body, whatever animation it lies in.
 class CCowRageBodyShape
 {

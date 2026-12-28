@@ -1,4 +1,4 @@
-// The side of Geralt where the cows stand. Once a second the navmesh is measured in a circle around him, its radius is
+﻿// The side of Geralt where the cows stand. Once a second the navmesh is measured in a circle around him, its radius is
 // the distance of the cows + 5 m. The third of the circle with the largest free area wins, its middle is the direction
 // to the central cow. A third is taken only if every cow can come from its point to Geralt by a way that is
 // not longer than 1.5 of the straight one: there is no fence between them.

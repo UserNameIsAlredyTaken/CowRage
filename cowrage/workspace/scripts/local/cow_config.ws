@@ -22,6 +22,11 @@ class CCowRageConfig
 	public var approachSpeed : float;
 	public var attackTurn : float;
 	public var swordDamage : float;
+	public var seriesDamage : float;
+	public var seriesChance : float;
+	public var seriesPathScale : float;
+	public var seriesAnim : name;
+	public var attackPause : float;
 	public var health : float;
 	public var deathAnim : name;
 	public var deathTime : float;
@@ -44,6 +49,19 @@ class CCowRageConfig
 	public var helpDistance : float;
 	public var helpReach : float;
 	public var helpNearTime : float;
+	public var pairCooldown : float;
+	public var pairMinDistance : float;
+	public var pairMaxDistance : float;
+	public var pairFree : float;
+	public var pairDamage : float;
+	public var pairRadius : float;
+	public var pairSelfDamage : float;
+	public var pairShake : float;
+	public var pairThrowAnim : name;
+	public var pairFlyAnim : name;
+	public var pairDust : int;
+	public var pairShakeAnim : int;
+	public var pairPush : int;
 	public var attackCooldown : float;
 	public var attackAim : float;
 	public var approachTime : float;
@@ -110,7 +128,12 @@ class CCowRageConfig
 	default walkTurn = 180.0f;
 	default clearance = 2.5f;
 	default attackDistance = 2.0f;
-	default attackCount = 3;
+	default attackCount = 2;			// usual strikes in one attack
+	default attackPause = 1.0f;			// between them the cow runs after Geralt, s
+	default seriesChance = 0.5f;		// of the long animation instead of the usual strikes
+	default seriesDamage = 0.05f;		// one strike of it, part of Geralt's starting vitality
+	default seriesPathScale = 1.0f;		// as PathScale, but for it
+	default seriesAnim = 'cow_attack_sword_series';	// needs a path in cow_paths.ws
 	default approachSpeed = 2.0f;
 	default attackTurn = 180.0f;
 	default swordDamage = 0.1f;
@@ -135,6 +158,19 @@ class CCowRageConfig
 	default helpSpeed = 3.0f;			// how fast this cow runs to the body, 1 = Geralt's walk in combat
 	default helpDistance = 0.5f;		// from the point of the helper to the nearest point of the mesh of the body, m
 	default helpReach = 0.72f;			// how far the mesh goes forward from the point of the cow in this animation, m
+	default pairCooldown = 30.0f;	// from the end of one attack of two cows to the next one, s
+	default pairMinDistance = 10.0f;	// from Geralt to the place where the cows meet, m
+	default pairMaxDistance = 15.0f;	// the same, the largest
+	default pairFree = 5.0f;	// nothing stands closer to this place, m
+	default pairDamage = 0.1f;	// part of Geralt's starting vitality
+	default pairRadius = 3.0f;	// how far the damage goes from the place of the fall, m
+	default pairSelfDamage = 20.0f;	// health the thrown cow loses at the fall
+	default pairShake = 1.0f;	// shake of the camera at the fall, 1 = the strongest one of the game
+	default pairThrowAnim = 'pair_throw';
+	default pairFlyAnim = 'pair_fly';
+	default pairDust = 1;		// number of the effect, see CowRageDustFile
+	default pairShakeAnim = 1;	// see CowRageShakeName
+	default pairPush = 2;		// what happens to Geralt: 0 = nothing, 1 = short stagger, 2 = long stagger, 3 = knockdown, 4 = heavy knockdown
 	default helpNearTime = 2.0f;		// after so many seconds near the body the helper takes the nearest place, s
 	default attackCooldown = 2.0f;
 	default attackAim = 15.0f;
@@ -213,6 +249,11 @@ class CCowRageConfig
 		if ( key == "approachspeed" ) { approachSpeed = MaxF( 0.0f, Number( key, value, approachSpeed ) ); return true; }
 		if ( key == "attackturn" ) { attackTurn = MaxF( 0.0f, Number( key, value, attackTurn ) ); return true; }
 		if ( key == "sworddamage" ) { swordDamage = MaxF( 0.0f, Number( key, value, swordDamage ) ); return true; }
+		if ( key == "seriesdamage" ) { seriesDamage = MaxF( 0.0f, Number( key, value, seriesDamage ) ); return true; }
+		if ( key == "serieschance" ) { seriesChance = ClampF( Number( key, value, seriesChance ), 0.0f, 1.0f ); return true; }
+		if ( key == "seriespathscale" ) { seriesPathScale = MaxF( 0.0f, Number( key, value, seriesPathScale ) ); return true; }
+		if ( key == "seriesanim" ) { seriesAnim = Word( key, value, asName, seriesAnim ); return true; }
+		if ( key == "attackpause" ) { attackPause = MaxF( 0.0f, Number( key, value, attackPause ) ); return true; }
 		if ( key == "health" ) { health = MaxF( 0.0f, Number( key, value, health ) ); return true; }
 		if ( key == "deathanim" ) { deathAnim = Word( key, value, asName, deathAnim ); return true; }
 		if ( key == "deathtime" ) { deathTime = MaxF( 0.0f, Number( key, value, deathTime ) ); return true; }
@@ -235,6 +276,19 @@ class CCowRageConfig
 		if ( key == "helpdistance" ) { helpDistance = MaxF( 0.0f, Number( key, value, helpDistance ) ); return true; }
 		if ( key == "helpreach" ) { helpReach = MaxF( 0.0f, Number( key, value, helpReach ) ); return true; }
 		if ( key == "helpneartime" ) { helpNearTime = MaxF( 0.0f, Number( key, value, helpNearTime ) ); return true; }
+		if ( key == "paircooldown" ) { pairCooldown = MaxF( 0.0f, Number( key, value, pairCooldown ) ); return true; }
+		if ( key == "pairmindistance" ) { pairMinDistance = MaxF( 0.0f, Number( key, value, pairMinDistance ) ); return true; }
+		if ( key == "pairmaxdistance" ) { pairMaxDistance = MaxF( 0.0f, Number( key, value, pairMaxDistance ) ); return true; }
+		if ( key == "pairfree" ) { pairFree = MaxF( 0.0f, Number( key, value, pairFree ) ); return true; }
+		if ( key == "pairdamage" ) { pairDamage = MaxF( 0.0f, Number( key, value, pairDamage ) ); return true; }
+		if ( key == "pairradius" ) { pairRadius = MaxF( 0.0f, Number( key, value, pairRadius ) ); return true; }
+		if ( key == "pairselfdamage" ) { pairSelfDamage = MaxF( 0.0f, Number( key, value, pairSelfDamage ) ); return true; }
+		if ( key == "pairshake" ) { pairShake = ClampF( Number( key, value, pairShake ), 0.0f, 1.0f ); return true; }
+		if ( key == "pairthrowanim" ) { pairThrowAnim = Word( key, value, asName, pairThrowAnim ); return true; }
+		if ( key == "pairflyanim" ) { pairFlyAnim = Word( key, value, asName, pairFlyAnim ); return true; }
+		if ( key == "pairdust" ) { pairDust = RoundMath( Number( key, value, pairDust ) ); return true; }
+		if ( key == "pairshakeanim" ) { pairShakeAnim = RoundMath( Number( key, value, pairShakeAnim ) ); return true; }
+		if ( key == "pairpush" ) { pairPush = Clamp( RoundMath( Number( key, value, pairPush ) ), 0, 4 ); return true; }
 		if ( key == "attackcooldown" ) { attackCooldown = Number( key, value, attackCooldown ); return true; }
 		if ( key == "attackaim" ) { attackAim = Number( key, value, attackAim ); return true; }
 		if ( key == "approachtime" ) { approachTime = Number( key, value, approachTime ); return true; }
@@ -472,6 +526,11 @@ function CowRageAttackDistance() : float { return CowRageConfig().attackDistance
 function CowRageAttackCount() : int { return CowRageConfig().attackCount; }
 function CowRageApproachSpeed() : float { return CowRageConfig().approachSpeed; }
 function CowRageAttackTurn() : float { return CowRageConfig().attackTurn; }
+function CowRageSeriesDamage() : float { return CowRageConfig().seriesDamage; }
+function CowRageSeriesChance() : float { return CowRageConfig().seriesChance; }
+function CowRageSeriesPathScale() : float { return CowRageConfig().seriesPathScale; }
+function CowRageSeriesAnim() : name { return CowRageConfig().seriesAnim; }
+function CowRageAttackPause() : float { return CowRageConfig().attackPause; }
 function CowRageSwordDamage() : float { return CowRageConfig().swordDamage; }
 function CowRageHealth() : float { return CowRageConfig().health; }
 function CowRageDeathAnim() : name { return CowRageConfig().deathAnim; }
@@ -489,6 +548,19 @@ function CowRageReviveHitTime() : float { return CowRageConfig().reviveHitTime; 
 function CowRageHelpSpeed() : float { return CowRageConfig().helpSpeed; }
 function CowRageHelpDistance() : float { return CowRageConfig().helpDistance; }
 function CowRageHelpReach() : float { return CowRageConfig().helpReach; }
+function CowRagePairCooldown() : float { return CowRageConfig().pairCooldown; }
+function CowRagePairMinDistance() : float { return CowRageConfig().pairMinDistance; }
+function CowRagePairMaxDistance() : float { return CowRageConfig().pairMaxDistance; }
+function CowRagePairFree() : float { return CowRageConfig().pairFree; }
+function CowRagePairDamage() : float { return CowRageConfig().pairDamage; }
+function CowRagePairRadius() : float { return CowRageConfig().pairRadius; }
+function CowRagePairSelfDamage() : float { return CowRageConfig().pairSelfDamage; }
+function CowRagePairShake() : float { return CowRageConfig().pairShake; }
+function CowRagePairThrowAnim() : name { return CowRageConfig().pairThrowAnim; }
+function CowRagePairFlyAnim() : name { return CowRageConfig().pairFlyAnim; }
+function CowRagePairDust() : int { return CowRageConfig().pairDust; }
+function CowRagePairShakeAnim() : int { return CowRageConfig().pairShakeAnim; }
+function CowRagePairPush() : int { return CowRageConfig().pairPush; }
 function CowRageHelpNearTime() : float { return CowRageConfig().helpNearTime; }
 function CowRageReviveDelay() : float { return CowRageConfig().reviveDelay; }
 function CowRageReviveAnim() : name { return CowRageConfig().reviveAnim; }

@@ -120,7 +120,10 @@ function OnVisualDebug( frame : CScriptedRenderFrame, flag : EShowFlags )
 	wrappedMethod( frame, flag );
 
 	if ( cowRageZoneShown && flag == SHOW_AIRanges && CowRageZonesNow() )
+	{
+		CowRageDrawFall( frame );
 		CowRageDrawZone( frame );
+	}
 }
 
 // Called every frame while the show flag is on
