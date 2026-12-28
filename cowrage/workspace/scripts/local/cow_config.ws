@@ -14,6 +14,7 @@ class CCowRageConfig
 	public var stopDistance : float;
 	public var geraltSpeed : float;
 	public var walkPart : float;
+	public var walkPartAway : float;
 	public var walkTurn : float;
 	public var clearance : float;
 	public var attackDistance : float;
@@ -33,9 +34,20 @@ class CCowRageConfig
 	public var reviveTime : float;
 	public var reviveDuration : float;
 	public var reviveDeathBlend : float;
+	public var wayFactor : float;
+	public var sideChange : float;
+	public var helpAnim : name;
+	public var helpTime : float;
+	public var reviveHitAnim : name;
+	public var reviveHitTime : float;
+	public var helpSpeed : float;
+	public var helpDistance : float;
+	public var helpReach : float;
+	public var helpNearTime : float;
 	public var attackCooldown : float;
 	public var attackAim : float;
 	public var approachTime : float;
+	public var routeOwnSteps : bool;
 	public var pathScale : float;
 	public var pathStop : float;
 	public var pathCatchUp : float;
@@ -47,6 +59,8 @@ class CCowRageConfig
 	public var counterTurn : float;
 	public var counterAnim : name;
 	public var counterZoneAngle : float;
+	public var counterSphereRadius : float;
+	public var counterSphereOffset : float;
 	public var sword : name;
 	public var raiseAnim : name;
 	public var raiseTime : float;
@@ -91,7 +105,8 @@ class CCowRageConfig
 	default startDistance = 1.15f;
 	default stopDistance = 0.5f;
 	default geraltSpeed = 2.2f;
-	default walkPart = 0.7f;
+	default walkPart = 0.7f;			// on the way to its point: towards Geralt
+	default walkPartAway = 0.0f;		// the same away from Geralt, 0 = as walkPart
 	default walkTurn = 180.0f;
 	default clearance = 2.5f;
 	default attackDistance = 2.0f;
@@ -111,9 +126,20 @@ class CCowRageConfig
 	default reviveTime = 4.0f;			// length of the animation as it was exported, s
 	default reviveDuration = 4.0f;		// how long the cow really rises, s: the animation is played slower or faster
 	default reviveDeathBlend = 0.3f;	// from the pose in which the rising cow was killed to the death animation, s
+	default wayFactor = 1.5f;			// longest way from a cow to Geralt, 1 = straight
+	default sideChange = 0.05f;			// the cows go to another side only if it has more free place, part of the third of the circle
+	default helpAnim = 'friendrevive';	// another cow plays it near the body, then the body rises
+	default helpTime = 2.667f;			// length of the animation, s
+	default reviveHitAnim = 'revive_hit';	// the body plays it at the event of helpAnim, then rises
+	default reviveHitTime = 0.7f;		// length of the animation, s; 0 = the body rises without it
+	default helpSpeed = 3.0f;			// how fast this cow runs to the body, 1 = Geralt's walk in combat
+	default helpDistance = 0.5f;		// from the point of the helper to the nearest point of the mesh of the body, m
+	default helpReach = 0.72f;			// how far the mesh goes forward from the point of the cow in this animation, m
+	default helpNearTime = 2.0f;		// after so many seconds near the body the helper takes the nearest place, s
 	default attackCooldown = 2.0f;
 	default attackAim = 15.0f;
 	default approachTime = 10.0f;
+	default routeOwnSteps = true;		// how the cow walks around obstacles: with its own steps or as the game does it
 	default pathScale = 1.0f;
 	default pathStop = 1.5f;
 	default pathCatchUp = 3.0f;
@@ -122,7 +148,9 @@ class CCowRageConfig
 	default counterHits = 4;			// hits outside of the cow's own attack before the roll
 	default counterChance = 0.5f;
 	default counterDamage = 0.1f;
-	default counterTurn = 180.0f;		// only inside of the 'counter_turn' events
+	default counterSphereRadius = 0.17f;	// of the usual udder, m; grows together with it
+	default counterSphereOffset = 0.13f;	// from the bone 'udders' along it, m; grows too
+	default counterTurn = 60.0f;		// only inside of the 'counter_turn' events
 	default counterAnim = 'cow_counter';	// needs a path in cow_paths.ws
 	default counterZoneAngle = 60.0f;	// only for the drawing, the same as rangeAngle of the zone cow_counter
 	default sword = 'NPC Rusty No Mans Land sword';
@@ -176,6 +204,7 @@ class CCowRageConfig
 		if ( key == "startdistance" ) { startDistance = Number( key, value, startDistance ); return true; }
 		if ( key == "stopdistance" ) { stopDistance = Number( key, value, stopDistance ); return true; }
 		if ( key == "geraltspeed" ) { geraltSpeed = Number( key, value, geraltSpeed ); return true; }
+		if ( key == "walkpartaway" ) { walkPartAway = MaxF( 0.0f, Number( key, value, walkPartAway ) ); return true; }
 		if ( key == "walkpart" ) { walkPart = Number( key, value, walkPart ); return true; }
 		if ( key == "walkturn" ) { walkTurn = Number( key, value, walkTurn ); return true; }
 		if ( key == "clearance" ) { clearance = Number( key, value, clearance ); return true; }
@@ -196,9 +225,20 @@ class CCowRageConfig
 		if ( key == "revivetime" ) { reviveTime = MaxF( 0.0f, Number( key, value, reviveTime ) ); return true; }
 		if ( key == "reviveduration" ) { reviveDuration = MaxF( 0.1f, Number( key, value, reviveDuration ) ); return true; }
 		if ( key == "revivedeathblend" ) { reviveDeathBlend = MaxF( 0.0f, Number( key, value, reviveDeathBlend ) ); return true; }
+		if ( key == "wayfactor" ) { wayFactor = MaxF( 1.0f, Number( key, value, wayFactor ) ); return true; }
+		if ( key == "sidechange" ) { sideChange = MaxF( 0.0f, Number( key, value, sideChange ) ); return true; }
+		if ( key == "helpanim" ) { helpAnim = Word( key, value, asName, helpAnim ); return true; }
+		if ( key == "helptime" ) { helpTime = MaxF( 0.0f, Number( key, value, helpTime ) ); return true; }
+		if ( key == "revivehitanim" ) { reviveHitAnim = Word( key, value, asName, reviveHitAnim ); return true; }
+		if ( key == "revivehittime" ) { reviveHitTime = MaxF( 0.0f, Number( key, value, reviveHitTime ) ); return true; }
+		if ( key == "helpspeed" ) { helpSpeed = MaxF( 0.1f, Number( key, value, helpSpeed ) ); return true; }
+		if ( key == "helpdistance" ) { helpDistance = MaxF( 0.0f, Number( key, value, helpDistance ) ); return true; }
+		if ( key == "helpreach" ) { helpReach = MaxF( 0.0f, Number( key, value, helpReach ) ); return true; }
+		if ( key == "helpneartime" ) { helpNearTime = MaxF( 0.0f, Number( key, value, helpNearTime ) ); return true; }
 		if ( key == "attackcooldown" ) { attackCooldown = Number( key, value, attackCooldown ); return true; }
 		if ( key == "attackaim" ) { attackAim = Number( key, value, attackAim ); return true; }
 		if ( key == "approachtime" ) { approachTime = Number( key, value, approachTime ); return true; }
+		if ( key == "routeownsteps" ) { routeOwnSteps = Flag( key, value, routeOwnSteps ); return true; }
 		if ( key == "pathscale" ) { pathScale = Number( key, value, pathScale ); return true; }
 		if ( key == "pathstop" ) { pathStop = Number( key, value, pathStop ); return true; }
 		if ( key == "pathcatchup" ) { pathCatchUp = Number( key, value, pathCatchUp ); return true; }
@@ -209,6 +249,8 @@ class CCowRageConfig
 		if ( key == "counterdamage" ) { counterDamage = MaxF( 0.0f, Number( key, value, counterDamage ) ); return true; }
 		if ( key == "counterturn" ) { counterTurn = MaxF( 0.0f, Number( key, value, counterTurn ) ); return true; }
 		if ( key == "counteranim" ) { counterAnim = Word( key, value, asName, counterAnim ); return true; }
+		if ( key == "countersphereradius" ) { counterSphereRadius = MaxF( 0.01f, Number( key, value, counterSphereRadius ) ); return true; }
+		if ( key == "countersphereoffset" ) { counterSphereOffset = Number( key, value, counterSphereOffset ); return true; }
 		if ( key == "counterzoneangle" ) { counterZoneAngle = Number( key, value, counterZoneAngle ); return true; }
 		if ( key == "sword" ) { sword = Word( key, value, asName, sword ); return true; }
 		if ( key == "raiseanim" ) { raiseAnim = Word( key, value, asName, raiseAnim ); return true; }
@@ -374,7 +416,7 @@ function CowRageReadConfig() : string
 			geralt.cowRageRadius = 0.0f;
 		if ( old.angle != fresh.angle )
 			geralt.cowRageAngle = 0.0f;
-		if ( old.walkPart != fresh.walkPart )
+		if ( old.walkPart != fresh.walkPart || old.walkPartAway != fresh.walkPartAway )
 			geralt.cowRageWalkPart = 0.0f;
 		if ( old.showZones != fresh.showZones )
 		{
@@ -422,6 +464,7 @@ function CowRageForgetDistance() : float { return CowRageConfig().forgetDistance
 function CowRageStartDistance() : float { return CowRageConfig().startDistance; }
 function CowRageStopDistance() : float { return CowRageConfig().stopDistance; }
 function CowRageGeraltSpeed() : float { return CowRageConfig().geraltSpeed; }
+function CowRageWalkPartAway() : float { return CowRageConfig().walkPartAway; }
 function CowRageWalkPart() : float { return CowRageConfig().walkPart; }
 function CowRageWalkTurn() : float { return CowRageConfig().walkTurn; }
 function CowRageClearance() : float { return CowRageConfig().clearance; }
@@ -437,6 +480,16 @@ function CowRageTrueDeathAnim() : name { return CowRageConfig().trueDeathAnim; }
 function CowRageTrueDeathTime() : float { return CowRageConfig().trueDeathTime; }
 function CowRageReviveHealth() : float { return CowRageConfig().reviveHealth; }
 function CowRageReviveStartHealth() : float { return MinF( CowRageConfig().reviveStartHealth, CowRageConfig().reviveHealth ); }
+function CowRageWayFactor() : float { return CowRageConfig().wayFactor; }
+function CowRageSideChange() : float { return CowRageConfig().sideChange; }
+function CowRageHelpAnim() : name { return CowRageConfig().helpAnim; }
+function CowRageHelpTime() : float { return CowRageConfig().helpTime; }
+function CowRageReviveHitAnim() : name { return CowRageConfig().reviveHitAnim; }
+function CowRageReviveHitTime() : float { return CowRageConfig().reviveHitTime; }
+function CowRageHelpSpeed() : float { return CowRageConfig().helpSpeed; }
+function CowRageHelpDistance() : float { return CowRageConfig().helpDistance; }
+function CowRageHelpReach() : float { return CowRageConfig().helpReach; }
+function CowRageHelpNearTime() : float { return CowRageConfig().helpNearTime; }
 function CowRageReviveDelay() : float { return CowRageConfig().reviveDelay; }
 function CowRageReviveAnim() : name { return CowRageConfig().reviveAnim; }
 function CowRageReviveTime() : float { return CowRageConfig().reviveTime; }
@@ -444,6 +497,7 @@ function CowRageReviveDuration() : float { return CowRageConfig().reviveDuration
 function CowRageReviveDeathBlend() : float { return CowRageConfig().reviveDeathBlend; }
 function CowRageAttackCooldown() : float { return CowRageConfig().attackCooldown; }
 function CowRageAttackAim() : float { return CowRageConfig().attackAim; }
+function CowRageRouteOwnSteps() : bool { return CowRageConfig().routeOwnSteps; }
 function CowRageApproachTime() : float { return CowRageConfig().approachTime; }
 function CowRagePathScale() : float { return CowRageConfig().pathScale; }
 function CowRagePathStop() : float { return CowRageConfig().pathStop; }
@@ -455,6 +509,8 @@ function CowRageCounterChance() : float { return CowRageConfig().counterChance; 
 function CowRageCounterDamage() : float { return CowRageConfig().counterDamage; }
 function CowRageCounterTurn() : float { return CowRageConfig().counterTurn; }
 function CowRageCounterAnim() : name { return CowRageConfig().counterAnim; }
+function CowRageCounterSphereRadius() : float { return CowRageConfig().counterSphereRadius; }
+function CowRageCounterSphereOffset() : float { return CowRageConfig().counterSphereOffset; }
 function CowRageCounterZoneAngle() : float { return CowRageConfig().counterZoneAngle; }
 function CowRageSword() : name { return CowRageConfig().sword; }
 function CowRageRaiseAnim() : name { return CowRageConfig().raiseAnim; }

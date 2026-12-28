@@ -10,6 +10,9 @@
 #
 # Бокс в игре (CBoxAttackRange): rangeMax - длина вперёд от position, rangeWidth - вся ширина, поровну влево и вправо,
 # height - вся высота, поровну вверх и вниз от position. Для попадания Геральту достаточно коснуться бокса краем.
+#
+# Сфера (контратака): сидит на кости udders и растёт вместе с выменем. Бьёт в момент касания, один раз за событие.
+# Её цифры идут не в REDkit, а в config.csv: CounterSphereRadius и CounterSphereOffset.
 
 import math
 
@@ -83,6 +86,51 @@ def place(cow, scene, m, lead):
     return cow.matrix_world @ Matrix.Translation(shift) @ turn
 
 
+# ---------------------------------------------------------------- сфера на вымени
+
+def sphere_at(cow, z, frame=None):
+    """Центр и радиус сферы в сцене. Без кадра берётся поза, которая сейчас на экране."""
+    m = cow.pose.bones["udders"].matrix if frame is None else bone_at(cow, "udders", frame)
+    m = cow.matrix_world @ m
+    size = m.to_scale()
+    # ось X кости в игре это Y кости в Blender, она направлена вдоль вымени
+    return m @ Vector((0.0, z.sphere_offset, 0.0)), z.sphere_radius * (abs(size.x) + abs(size.y) + abs(size.z)) / 3
+
+
+def touches(geralt, center, radius):
+    p = geralt.matrix_world.translation.copy()
+    p.z = max(p.z + GERALT_RADIUS, min(center.z, p.z + GERALT_HEIGHT - GERALT_RADIUS))
+    return (center - p).length <= radius + GERALT_RADIUS
+
+
+def first_touch(scene, cow, geralt):
+    """Первый кадр события, в котором сфера касается Геральта."""
+    z = scene.cow_zone
+    for f in range(z.event_start, min(z.event_end, z.event_start + 300) + 1):
+        if touches(geralt, *sphere_at(cow, z, f)):
+            return f
+    return None
+
+
+def sphere_shape(center, radius):
+    n, rings = 24, 8
+    lines, tris = [], []
+
+    def point(i, k):
+        a, b = 2 * math.pi * i / n, math.pi * k / rings - math.pi / 2
+        return center + Vector((math.cos(a) * math.cos(b), math.sin(a) * math.cos(b), math.sin(b))) * radius
+
+    for k in range(rings):
+        for i in range(n):
+            a, b, c, d = point(i, k), point(i + 1, k), point(i + 1, k + 1), point(i, k + 1)
+            tris += [a, b, c, a, c, d]
+            if k and k % 2 == 0:
+                lines += [a, b]
+            if i % 4 == 0:
+                lines += [a, d]
+    return lines, tris
+
+
 # ---------------------------------------------------------------- зона
 
 def current_zone(scene):
@@ -92,6 +140,13 @@ def current_zone(scene):
         return None
     z = scene.cow_zone
     frame = scene.frame_current
+    if z.kind == 'SPHERE':
+        state = 'AFTER' if frame > z.event_end else 'EVENT' if frame >= z.event_start else 'BEFORE'
+        ball = sphere_at(cow, z)        # всегда на вымени; вне события она серая или белая и не бьёт
+        geralt = find_geralt(scene)
+        if geralt is None:
+            return ball, state, None, None
+        return ball, state, touches(geralt, *ball), (geralt.matrix_world.translation - ball[0]).to_2d().length
     if frame > z.event_end:
         state = 'AFTER'
         m = place(cow, scene, bone_at(cow, "Root", z.event_end), bone_at(cow, z.move_bone, z.event_end))
@@ -174,7 +229,7 @@ def draw():
     if state == 'BEFORE' and not z.show_before:
         return
     color = {'BEFORE': GREY, 'AFTER': WHITE}.get(state) or (RED if inside else YELLOW)
-    lines, tris = shape(z, m)
+    lines, tris = sphere_shape(*m) if z.kind == 'SPHERE' else shape(z, m)
 
     gpu.state.blend_set('ALPHA')
     gpu.state.depth_test_set('NONE')
@@ -205,7 +260,8 @@ class CowZoneSettings(bpy.types.PropertyGroup):
     show: bpy.props.BoolProperty(name="Показывать зону", default=True, update=redraw)
     show_before: bpy.props.BoolProperty(name="И до начала события", default=True, update=redraw)
     kind: bpy.props.EnumProperty(name="Форма", items=(
-        ('CONE', "Конус", "CConeAttackRange"), ('BOX', "Бокс", "CBoxAttackRange")), default='CONE', update=redraw)
+        ('CONE', "Конус", "CConeAttackRange"), ('BOX', "Бокс", "CBoxAttackRange"),
+        ('SPHERE', "Сфера", "Сфера на вымени, для контратаки")), default='CONE', update=redraw)
     move_bone: bpy.props.EnumProperty(name="Ведёт корову", items=(
         ('Root', "Root", 'Как MOVE_BONE = "Root" в export_path.py'),
         ('pelvis', "pelvis", 'Как MOVE_BONE = "pelvis" в export_path.py')), default='Root', update=redraw)
@@ -214,6 +270,8 @@ class CowZoneSettings(bpy.types.PropertyGroup):
     range_angle: bpy.props.FloatProperty(name="rangeAngle", default=60.0, min=1.0, max=360.0, step=100, precision=0, update=redraw)
     height: bpy.props.FloatProperty(name="height", default=0.9, min=0.1, max=10.0, step=5, precision=2, update=redraw)
     position: bpy.props.FloatVectorProperty(name="position", size=3, default=(0.0, 0.0, 1.15), step=5, precision=2, update=redraw)
+    sphere_radius: bpy.props.FloatProperty(name="CounterSphereRadius", default=0.17, min=0.01, max=5.0, step=1, precision=3, update=redraw)
+    sphere_offset: bpy.props.FloatProperty(name="CounterSphereOffset", default=0.13, min=-5.0, max=5.0, step=1, precision=3, update=redraw)
     event_start: bpy.props.IntProperty(name="Начало, кадр", default=20, update=redraw)
     event_end: bpy.props.IntProperty(name="Удар, кадр", default=27, update=redraw)
 
@@ -227,6 +285,8 @@ def times(scene):
 def numbers(scene):
     z = scene.cow_zone
     start, duration = times(scene)
+    if z.kind == 'SPHERE':
+        return "\n".join(["CounterSphereRadius=%.3f" % z.sphere_radius, "CounterSphereOffset=%.3f" % z.sphere_offset])
     return "\n".join([
         "rangeMax %.2f" % z.range_max,
         "rangeWidth %.2f" % z.range_width if z.kind == 'BOX' else "rangeAngle %.0f" % z.range_angle, "height %.2f" % z.height,
@@ -259,31 +319,37 @@ class VIEW3D_PT_cow_zone(bpy.types.Panel):
         ui.prop(z, "show_before")
         row = ui.row()
         row.prop(z, "kind", expand=True)
-        ui.label(text="Кость, которая ведёт корову:")
-        row = ui.row()
-        row.prop(z, "move_bone", expand=True)
-
         box = ui.box()
-        box.label(text="Зона, поля в cow_base.w2ent")
-        col = box.column(align=True)
-        col.prop(z, "range_max")
-        col.prop(z, "range_width" if z.kind == 'BOX' else "range_angle")
-        col.prop(z, "height")
-        col = box.column(align=True)
-        col.label(text="position")
-        for i, text in enumerate(("X, вправо", "Y, вперёд", "Z, вверх")):
-            col.prop(z, "position", index=i, text=text)
+        if z.kind == 'SPHERE':
+            box.label(text="Сфера, параметры в config.csv")
+            col = box.column(align=True)
+            col.prop(z, "sphere_radius")
+            col.prop(z, "sphere_offset")
+            box.label(text="Это размер обычного вымени, растёт само")
+        else:
+            box.label(text="Кость, которая ведёт корову:")
+            row = box.row()
+            row.prop(z, "move_bone", expand=True)
+            box.label(text="Зона, поля в cow_base.w2ent")
+            col = box.column(align=True)
+            col.prop(z, "range_max")
+            col.prop(z, "range_width" if z.kind == 'BOX' else "range_angle")
+            col.prop(z, "height")
+            col = box.column(align=True)
+            col.label(text="position")
+            for i, text in enumerate(("X, вправо", "Y, вперёд", "Z, вверх")):
+                col.prop(z, "position", index=i, text=text)
 
         box = ui.box()
         box.label(text="Событие атаки в анимации")
         col = box.column(align=True)
         col.prop(z, "event_start")
-        col.prop(z, "event_end")
+        col.prop(z, "event_end", text="Конец, кадр" if z.kind == 'SPHERE' else "Удар, кадр")
         start, duration = times(scene)
         box.label(text="startTime  %.3f" % start)
         box.label(text="duration  %.3f" % duration)
         if duration <= 0:
-            box.label(text="Удар должен быть позже начала", icon='ERROR')
+            box.label(text="Конец должен быть позже начала", icon='ERROR')
 
         ui.operator("cow_zone.copy", icon='COPYDOWN')
 
@@ -296,6 +362,9 @@ class VIEW3D_PT_cow_zone(bpy.types.Panel):
             ui.label(text="Геральт в зоне" if zone[2] else "Геральт вне зоны",
                      icon='CHECKMARK' if zone[2] else 'X')
             ui.label(text="До него: %.2f м" % zone[3])
+            if z.kind == 'SPHERE':
+                f = first_touch(scene, find_cow(scene), find_geralt(scene))
+                ui.label(text="Касания в событии нет" if f is None else "Удар придётся на кадр %d" % f)
 
 
 # ---------------------------------------------------------------- запуск

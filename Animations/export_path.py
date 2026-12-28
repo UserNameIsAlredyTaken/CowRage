@@ -5,6 +5,7 @@
 #      Высота и наклоны Root в анимации остаются. Масштаб костей записывается тоже: сам плагин его теряет.
 #      Но игра почти не применяет масштаб к повёрнутым костям. Поэтому масштаб udders в .re не пишется:
 #      он идёт в cow_paths.ws, и по нему скрипт мода растягивает отдельный меш вымени.
+#      Туда же идёт сдвиг udders вдоль кости: по нему растягивается перемычка между телом и выменем.
 #   2. cow_paths.ws - этот самый сдвиг и поворот по кадрам, по ним корову ведёт скрипт мода, и масштаб вымени.
 # Ключи в сцене не меняются. Берутся кадры от Start до End на таймлайне.
 #
@@ -141,6 +142,17 @@ def read_scales(cow, first, last):
     return {n: v for n, v in scales.items() if any(abs(c - 1.0) > 0.001 for k in v for c in k)}
 
 
+def read_move(cow, first, last):
+    """На сколько кость udders отодвинута от своего места вдоль себя, по кадрам."""
+    scene = bpy.context.scene
+    bone = cow.pose.bones["udders"]
+    out = []
+    for f in range(first, last + 1):
+        scene.frame_set(f)
+        out.append(round((bone.matrix_basis.to_quaternion().inverted() @ bone.location).y, 4))
+    return out
+
+
 def write_scales(file, scales):
     """Плагин всегда пишет масштаб 1, поэтому настоящий вписывается в готовый файл."""
     import h5py
@@ -185,6 +197,17 @@ def write_script():
             out += ["", "\tif ( animation == '%s' )" % name, "\t{"]
             out += ["\t\tscales.PushBack( Vector( %.4ff, %.4ff, %.4ff ) );" % tuple(v) for v in data["udders"]]
             out += ["\t}"]
+    out += ["}", "",
+            "// How far the bone 'udders' is moved along itself in every frame, m. Empty = it does not move",
+            "function CowRageUdderMove( animation : name, out moves : array< float > )", "{", "\tmoves.Clear();"]
+    for file in sorted(glob.glob(os.path.join(PATHS, "*.json"))):
+        name = os.path.splitext(os.path.basename(file))[0]
+        with open(file, encoding="utf-8") as f:
+            data = json.load(f)
+        if data.get("udders") and any(data.get("udder_move", [])):
+            out += ["", "\tif ( animation == '%s' )" % name, "\t{"]
+            out += ["\t\tmoves.PushBack( %.4ff );" % v for v in data["udder_move"]]
+            out += ["\t}"]
     out += ["}", ""]
     with open(SCRIPT, "w", encoding="utf-8-sig", newline="\r\n") as f:
         f.write("\n".join(out))
@@ -221,6 +244,7 @@ def main():
         frames, rest = split_root(cow, first, last)
         scales = read_scales(cow, first, last)
         udders = [[round(c, 4) for c in v] for v in scales.pop("udders", [])]
+        move = read_move(cow, first, last)
         export_re(cow, first, last, rest, temp + ".re")
         if not os.path.isfile(temp + ".re") or os.path.getsize(temp + ".re") < 1000:
             raise RuntimeError("Анимация не записалась в папку " + RE_FOLDER)
@@ -232,7 +256,8 @@ def main():
 
     os.makedirs(PATHS, exist_ok=True)
     with open(os.path.join(PATHS, ANIM + ".json"), "w", encoding="utf-8") as f:
-        json.dump({"fps": scene.render.fps / scene.render.fps_base, "frames": frames, "udders": udders}, f)
+        json.dump({"fps": scene.render.fps / scene.render.fps_base, "frames": frames, "udders": udders,
+                   "udder_move": move}, f)
     write_script()
 
     x, y, yaw = frames[-1]

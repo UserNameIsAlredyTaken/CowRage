@@ -5,6 +5,7 @@
 // Yellow = the attack event is running, there is no damage yet, Geralt is outside of the zone.
 // Red    = the same, but Geralt is in the zone: he is hit if he stays there until the end of the event.
 // White  = the zone at the moment of the hit, stays where it was for a second.
+// The counterattack has a sphere on the udder instead of a zone: red = it has touched Geralt, he is hit at that moment.
 
 import class CBoxAttackRange extends CAIAttackRange
 {
@@ -31,6 +32,12 @@ var cowRageZoneHeading : float;
 
 @addField(CNewNPC)
 var cowRageZoneEnd : float;				// when the white zone disappears
+
+@addField(CNewNPC)
+var cowRageZoneSphere : bool;			// the last zone was the sphere on the udder
+
+@addField(CNewNPC)
+var cowRageZoneSize : float;			// its radius
 
 @addField(CR4Player)
 var cowRageZonesMode : int;				// 0 = as in the config file, 1 = on, 2 = off; lasts until the game is stopped
@@ -126,8 +133,23 @@ function CowRageDrawZone( frame : CScriptedRenderFrame )
 
 	now = theGame.GetEngineTimeAsSeconds();
 
-	if ( IsAlive() && GetCurrentAttackData( data ) )
+	if ( IsAlive() && cowRageSphereOn )
 	{
+		cowRageZoneActive = true;
+		cowRageZoneSphere = true;
+		cowRageZoneHit = cowRageSphereHit;
+		cowRageZonePos = cowRageSpherePos;
+		cowRageZoneSize = cowRageSphereSize;
+		if ( cowRageZoneHit )
+			CowRageDrawSphere( frame, Color( 255, 0, 0 ), "the udder touched Geralt" );
+		else
+			CowRageDrawSphere( frame, Color( 255, 255, 0 ), "udder" );
+		return;
+	}
+
+	if ( IsAlive() && !cowRageSphereReady && GetCurrentAttackData( data ) )
+	{
+		cowRageZoneSphere = false;
 		cowRageZoneActive = true;
 		cowRageZoneName = data.rangeName;
 		cowRageZonePos = GetWorldPosition();
@@ -150,7 +172,14 @@ function CowRageDrawZone( frame : CScriptedRenderFrame )
 		cowRageZoneEnd = now + 1.0f;
 	}
 
-	if ( now < cowRageZoneEnd )
+	if ( now < cowRageZoneEnd && cowRageZoneSphere )
+	{
+		if ( cowRageZoneHit )
+			CowRageDrawSphere( frame, Color( 255, 255, 255 ), "end of the event: Geralt was touched" );
+		else
+			CowRageDrawSphere( frame, Color( 255, 255, 255 ), "end of the event: Geralt was not touched" );
+	}
+	else if ( now < cowRageZoneEnd )
 	{
 		if ( cowRageZoneHit )
 			CowRageDrawSector( frame, Color( 255, 255, 255 ), "end of the event: Geralt was in the zone" );
@@ -170,6 +199,13 @@ function CowRageAngleOfZone( zone : name ) : float
 	if ( zone == 'cow_counter' )
 		return CowRageCounterZoneAngle();
 	return 0.0f;
+}
+
+@addMethod(CNewNPC)
+function CowRageDrawSphere( frame : CScriptedRenderFrame, color : Color, text : string )
+{
+	frame.DrawSphere( cowRageZonePos, cowRageZoneSize, color );
+	frame.DrawText( text, cowRageZonePos + Vector( 0.0f, 0.0f, cowRageZoneSize + 0.2f ), color );
 }
 
 // The box begins at "position" and goes forward for rangeMax, half of the width is on each side,
