@@ -70,6 +70,9 @@ class CCowRageConfig
 	public var pathStop : float;
 	public var pathCatchUp : float;
 	public var showZones : bool;
+	public var archer : bool;
+	public var archerCooldown : float;
+	public var archerDamage : float;
 	public var zoneAngle : float;
 	public var counterHits : int;
 	public var counterChance : float;
@@ -115,6 +118,48 @@ class CCowRageConfig
 	public var restTime : float;
 	public var damage : float;
 	public var hitRadius : float;
+	public var colliderDamage : float;
+	public var colliderAttack : name;
+	// The mega cow
+	public var megaCooldown : float;
+	public var megaAttackCount : int;
+	public var megaAttackPause : float;
+	public var megaSecondChance : float;
+	public var megaApproachTime : float;
+	public var megaFallDamage : float;
+	public var megaApproachSpeed : float;
+	public var megaAttackDistance : float;
+	public var megaAttackSpeed : float;
+	public var megaAttackTurn : float;
+	public var megaBlend : float;
+	public var megaPathScale : float;
+	public var megaPathStop : float;
+
+	// The second attack of the mega cow
+	public var mega2ApproachSpeed : float;
+	public var mega2AttackDistance : float;
+	public var mega2AttackSpeed : float;
+	public var mega2AttackTurn : float;
+	public var mega2PathScale : float;
+	public var mega2PathStop : float;
+	public var mega2Blend : float;
+	public var mega2Damage : float;
+	public var mega2Shake : float;
+	public var mega2ShakeAnim : int;
+	public var mega2Dust : int;
+
+	public var colliderCows : string;
+	public var colliderReaction : int;
+	public var colliderParry : bool;
+	public var colliderDodge : bool;
+	public var showColliders : bool;
+	public var colliderPause : float;
+
+	// Capsules around the parts of the body, see CCowRageColliders in cow_tower.ws. The points are in the axes of the bone.
+	public var colliderBones : array< name >;
+	public var colliderSizes : array< float >;		// radius, 0 = this part does not hit
+	public var colliderBegins : array< Vector >;
+	public var colliderEnds : array< Vector >;
 
 	default radius = 7.0f;
 	default angle = 50.0f;
@@ -180,6 +225,9 @@ class CCowRageConfig
 	default pathStop = 1.5f;
 	default pathCatchUp = 3.0f;
 	default showZones = true;
+	default archerCooldown = 4.0f;		// from one arrow of the bandit to the next one, s
+	default archerDamage = 0.13f;		// one arrow, part of Geralt's starting vitality
+	default archer = false;				// a bandit with a bow instead of the third cow
 	default zoneAngle = 60.0f;
 	default counterHits = 4;			// hits outside of the cow's own attack before the roll
 	default counterChance = 0.5f;
@@ -194,8 +242,8 @@ class CCowRageConfig
 	default raiseTime = 1.33f;
 	default idleAnim = 'combat_idle';
 	default parryAnim = 'cow_parryreaction';	// after Geralt's counterattack, needs a path in cow_paths.ws
-	default hitLeftAnim = 'hit_l_add';	// Geralt's sword goes from left to right. Additive: lies over any other animation
-	default hitRightAnim = 'hit_r_add';	// from right to left
+	default hitLeftAnim = 'hit_r_add';	// Geralt's sword goes from left to right. Additive: lies over any other animation
+	default hitRightAnim = 'hit_l_add';	// from right to left
 	default hitTime = 0.667f;			// a new reaction does not begin earlier than this after the previous one, s; 0 = no reaction
 	default attackAnim = 'cow_attack_sword_simple';
 	default walkAnim = 'walk_f';
@@ -225,10 +273,119 @@ class CCowRageConfig
 	default restTime = 5.0f;
 	default damage = 700.0f;
 	default hitRadius = 1.5f;
+	default colliderDamage = 0.01f;
+	default colliderAttack = 'attack_heavy';
+	default megaCooldown = 50.0f;
+	default megaAttackCount = 3;
+	default megaAttackPause = 2.0f;
+	default megaSecondChance = 0.5f;
+	default megaApproachTime = 10.0f;
+	default megaFallDamage = 50.0f;
+	default megaApproachSpeed = 2.0f;
+	default megaAttackDistance = 3.0f;
+	default megaAttackSpeed = 1.0f;
+	default megaAttackTurn = 0.0f;
+	default megaBlend = 0.1f;
+	default megaPathScale = 1.0f;
+	default megaPathStop = 1.5f;
+	default mega2ApproachSpeed = 2.0f;
+	default mega2AttackDistance = 3.0f;
+	default mega2AttackSpeed = 1.0f;
+	default mega2AttackTurn = 0.0f;
+	default mega2PathScale = 1.0f;
+	default mega2PathStop = 1.5f;
+	default mega2Blend = 0.1f;
+	default mega2Damage = 0.1f;
+	default mega2Shake = 0.3f;
+	default mega2ShakeAnim = 1;
+	default mega2Dust = 6;
+	default colliderCows = "2 3";			// 1 = the lower one
+	default colliderReaction = 2;
+	default colliderParry = false;
+	default colliderDodge = true;
+	default showColliders = false;
+	default colliderPause = 0.7f;
 
 	public var text     : string;		// all values as they are in the file, to notice changes
 	public var problem  : string;		// the first line that could not be used
 	public var nextRead : float;
+
+	// Measured on the mesh of the cow. 'sword' is not a bone: it is the sword in the hand, its blade goes along Z.
+	public function SetDefaultColliders()
+	{
+		AddCollider( 'head', 0.23f, Vector( -0.11f, 0.20f, 0.00f, 1.0f ), Vector( -0.03f, -0.01f, 0.00f, 1.0f ) );
+		AddCollider( 'jaw', 0.07f, Vector( 0.14f, 0.02f, 0.00f, 1.0f ), Vector( 0.26f, 0.01f, 0.00f, 1.0f ) );
+		AddCollider( 'neck1', 0.12f, Vector( 0.09f, 0.20f, 0.00f, 1.0f ), Vector( 0.28f, -0.08f, 0.00f, 1.0f ) );
+		AddCollider( 'spine3', 0.28f, Vector( 0.22f, 0.18f, 0.00f, 1.0f ), Vector( 0.22f, -0.10f, 0.00f, 1.0f ) );
+		AddCollider( 'spine2', 0.37f, Vector( 0.17f, 0.16f, 0.00f, 1.0f ), Vector( 0.17f, 0.01f, 0.00f, 1.0f ) );
+		AddCollider( 'spine1', 0.36f, Vector( 0.04f, -0.03f, 0.00f, 1.0f ), Vector( 0.07f, 0.14f, 0.00f, 1.0f ) );
+		AddCollider( 'udders', 0.16f, Vector( 0.10f, 0.05f, 0.00f, 1.0f ), Vector( 0.10f, -0.05f, 0.00f, 1.0f ) );
+		AddCollider( 'l_bicep', 0.13f, Vector( 0.09f, 0.03f, 0.05f, 1.0f ), Vector( 0.21f, -0.03f, 0.02f, 1.0f ) );
+		AddCollider( 'r_bicep', 0.13f, Vector( 0.09f, 0.03f, -0.05f, 1.0f ), Vector( 0.21f, -0.03f, -0.02f, 1.0f ) );
+		AddCollider( 'l_forearm', 0.07f, Vector( -0.03f, 0.00f, 0.03f, 1.0f ), Vector( 0.26f, -0.03f, -0.01f, 1.0f ) );
+		AddCollider( 'r_forearm', 0.07f, Vector( -0.03f, 0.00f, -0.03f, 1.0f ), Vector( 0.26f, -0.03f, 0.01f, 1.0f ) );
+		AddCollider( 'l_hand', 0.06f, Vector( 0.08f, -0.01f, 0.00f, 1.0f ), Vector( 0.32f, -0.04f, 0.00f, 1.0f ) );
+		AddCollider( 'r_hand', 0.06f, Vector( 0.08f, -0.01f, 0.00f, 1.0f ), Vector( 0.32f, -0.04f, 0.00f, 1.0f ) );
+		AddCollider( 'l_thigh', 0.09f, Vector( 0.26f, -0.07f, -0.07f, 1.0f ), Vector( 0.28f, 0.10f, -0.07f, 1.0f ) );
+		AddCollider( 'r_thigh', 0.09f, Vector( 0.26f, -0.07f, 0.07f, 1.0f ), Vector( 0.28f, 0.10f, 0.07f, 1.0f ) );
+		AddCollider( 'l_shin', 0.08f, Vector( 0.15f, 0.03f, -0.01f, 1.0f ), Vector( 0.22f, 0.01f, 0.00f, 1.0f ) );
+		AddCollider( 'r_shin', 0.08f, Vector( 0.15f, 0.03f, 0.01f, 1.0f ), Vector( 0.22f, 0.01f, 0.00f, 1.0f ) );
+		AddCollider( 'l_horse', 0.06f, Vector( 0.04f, -0.01f, 0.00f, 1.0f ), Vector( 0.46f, 0.05f, 0.00f, 1.0f ) );
+		AddCollider( 'r_horse', 0.06f, Vector( 0.04f, -0.01f, 0.00f, 1.0f ), Vector( 0.46f, 0.05f, 0.00f, 1.0f ) );
+		AddCollider( 'sword', 0.05f, Vector( 0.00f, 0.00f, 0.00f, 1.0f ), Vector( 0.00f, 0.00f, 0.83f, 1.0f ) );
+	}
+
+	private function AddCollider( bone : name, size : float, begin : Vector, end : Vector )
+	{
+		colliderBones.PushBack( bone );
+		colliderSizes.PushBack( size );
+		colliderBegins.PushBack( begin );
+		colliderEnds.PushBack( end );
+	}
+
+	// "radius x y z x y z", numbers are separated by spaces
+	private function SetCollider( key : string, value : string ) : bool
+	{
+		var numbers : array< float >;
+		var bone    : string;
+		var rest    : string;
+		var word    : string;
+		var next    : string;
+		var i       : int;
+
+		bone = StrRight( key, StrLen( key ) - 9 );		// without "collider_"
+		for ( i = 0; i < colliderBones.Size(); i += 1 )
+		{
+			if ( StrLower( NameToString( colliderBones[i] ) ) == bone )
+				break;
+		}
+		if ( i == colliderBones.Size() )
+			return false;
+
+		rest = Trim( StrReplaceAll( value, ",", "." ) );
+		while ( rest != "" )
+		{
+			if ( !StrSplitFirst( rest, " ", word, next ) )
+			{
+				word = rest;
+				next = "";
+			}
+			if ( StrFindFirst( "0123456789.-", StrLeft( word, 1 ) ) < 0 )
+				break;
+			numbers.PushBack( StringToFloat( word, 0.0f ) );
+			rest = Trim( next );
+		}
+		if ( rest != "" || numbers.Size() != 7 )
+		{
+			Bad( key, value );
+			return true;
+		}
+
+		colliderSizes[i] = MaxF( 0.0f, numbers[0] );
+		colliderBegins[i] = Vector( numbers[1], numbers[2], numbers[3], 1.0f );
+		colliderEnds[i] = Vector( numbers[4], numbers[5], numbers[6], 1.0f );
+		return true;
+	}
 
 	// False = there is no such setting
 	private function Set( key : string, value : string, asName : name ) : bool
@@ -296,6 +453,9 @@ class CCowRageConfig
 		if ( key == "pathscale" ) { pathScale = Number( key, value, pathScale ); return true; }
 		if ( key == "pathstop" ) { pathStop = Number( key, value, pathStop ); return true; }
 		if ( key == "pathcatchup" ) { pathCatchUp = Number( key, value, pathCatchUp ); return true; }
+		if ( key == "archercooldown" ) { archerCooldown = MaxF( 0.0f, Number( key, value, archerCooldown ) ); return true; }
+		if ( key == "archerdamage" ) { archerDamage = MaxF( 0.0f, Number( key, value, archerDamage ) ); return true; }
+		if ( key == "archer" ) { archer = Flag( key, value, archer ); return true; }
 		if ( key == "showzones" ) { showZones = Flag( key, value, showZones ); return true; }
 		if ( key == "zoneangle" ) { zoneAngle = Number( key, value, zoneAngle ); return true; }
 		if ( key == "counterhits" ) { counterHits = Max( 1, RoundMath( Number( key, value, counterHits ) ) ); return true; }
@@ -341,6 +501,40 @@ class CCowRageConfig
 		if ( key == "flyheight" ) { flyHeight = Number( key, value, flyHeight ); return true; }
 		if ( key == "resttime" ) { restTime = Number( key, value, restTime ); return true; }
 		if ( key == "damage" ) { damage = Number( key, value, damage ); return true; }
+		if ( key == "colliderdamage" ) { colliderDamage = MaxF( 0.0f, Number( key, value, colliderDamage ) ); return true; }
+		if ( key == "colliderattack" ) { colliderAttack = Word( key, value, asName, colliderAttack ); return true; }
+		if ( key == "megacooldown" ) { megaCooldown = MaxF( 0.0f, Number( key, value, megaCooldown ) ); return true; }
+		if ( key == "megaattackcount" ) { megaAttackCount = Max( 1, RoundMath( Number( key, value, megaAttackCount ) ) ); return true; }
+		if ( key == "megaattackpause" ) { megaAttackPause = MaxF( 0.0f, Number( key, value, megaAttackPause ) ); return true; }
+		if ( key == "megasecondchance" ) { megaSecondChance = ClampF( Number( key, value, megaSecondChance ), 0.0f, 1.0f ); return true; }
+		if ( key == "megaapproachtime" ) { megaApproachTime = MaxF( 0.0f, Number( key, value, megaApproachTime ) ); return true; }
+		if ( key == "megafalldamage" ) { megaFallDamage = MaxF( 0.0f, Number( key, value, megaFallDamage ) ); return true; }
+		if ( key == "megaapproachspeed" ) { megaApproachSpeed = MaxF( 0.1f, Number( key, value, megaApproachSpeed ) ); return true; }
+		if ( key == "megaattackdistance" ) { megaAttackDistance = MaxF( 0.1f, Number( key, value, megaAttackDistance ) ); return true; }
+		if ( key == "megaattackspeed" ) { megaAttackSpeed = ClampF( Number( key, value, megaAttackSpeed ), 0.1f, 5.0f ); return true; }
+		if ( key == "megaattackturn" ) { megaAttackTurn = MaxF( 0.0f, Number( key, value, megaAttackTurn ) ); return true; }
+		if ( key == "megablend" ) { megaBlend = MaxF( 0.0f, Number( key, value, megaBlend ) ); return true; }
+		if ( key == "megapathscale" ) { megaPathScale = MaxF( 0.0f, Number( key, value, megaPathScale ) ); return true; }
+		if ( key == "megapathstop" ) { megaPathStop = MaxF( 0.0f, Number( key, value, megaPathStop ) ); return true; }
+		if ( key == "mega2approachspeed" ) { mega2ApproachSpeed = MaxF( 0.1f, Number( key, value, mega2ApproachSpeed ) ); return true; }
+		if ( key == "mega2attackdistance" ) { mega2AttackDistance = MaxF( 0.1f, Number( key, value, mega2AttackDistance ) ); return true; }
+		if ( key == "mega2attackspeed" ) { mega2AttackSpeed = ClampF( Number( key, value, mega2AttackSpeed ), 0.1f, 5.0f ); return true; }
+		if ( key == "mega2attackturn" ) { mega2AttackTurn = MaxF( 0.0f, Number( key, value, mega2AttackTurn ) ); return true; }
+		if ( key == "mega2pathscale" ) { mega2PathScale = MaxF( 0.0f, Number( key, value, mega2PathScale ) ); return true; }
+		if ( key == "mega2pathstop" ) { mega2PathStop = MaxF( 0.0f, Number( key, value, mega2PathStop ) ); return true; }
+		if ( key == "mega2blend" ) { mega2Blend = MaxF( 0.0f, Number( key, value, mega2Blend ) ); return true; }
+		if ( key == "mega2damage" ) { mega2Damage = MaxF( 0.0f, Number( key, value, mega2Damage ) ); return true; }
+		if ( key == "mega2shake" ) { mega2Shake = ClampF( Number( key, value, mega2Shake ), 0.0f, 1.0f ); return true; }
+		if ( key == "mega2shakeanim" ) { mega2ShakeAnim = RoundMath( Number( key, value, mega2ShakeAnim ) ); return true; }
+		if ( key == "mega2dust" ) { mega2Dust = RoundMath( Number( key, value, mega2Dust ) ); return true; }
+		if ( key == "collidercows" ) { colliderCows = value; return true; }
+		if ( key == "colliderreaction" ) { colliderReaction = Clamp( RoundMath( Number( key, value, colliderReaction ) ), 0, 2 ); return true; }
+		if ( key == "colliderparry" ) { colliderParry = Flag( key, value, colliderParry ); return true; }
+		if ( key == "colliderdodge" ) { colliderDodge = Flag( key, value, colliderDodge ); return true; }
+		if ( key == "showcolliders" ) { showColliders = Flag( key, value, showColliders ); return true; }
+		if ( key == "colliderpause" ) { colliderPause = MaxF( 0.0f, Number( key, value, colliderPause ) ); return true; }
+		if ( StrBeginsWith( key, "collider_" ) )
+			return SetCollider( key, value );
 		if ( key == "hitradius" ) { hitRadius = Number( key, value, hitRadius ); return true; }
 		return false;
 	}
@@ -458,6 +652,7 @@ function CowRageReadConfig() : string
 	}
 
 	fresh = new CCowRageConfig in geralt;
+	fresh.SetDefaultColliders();
 	fresh.nextRead = theGame.GetEngineTimeAsSeconds() + 1.0f;
 	if ( text != "" )
 		fresh.Fill( table );
@@ -475,7 +670,12 @@ function CowRageReadConfig() : string
 		if ( old.showZones != fresh.showZones )
 		{
 			geralt.cowRageZonesMode = 0;
-			theGame.SetShowFlag( SHOW_AIRanges, fresh.showZones );
+			theGame.SetShowFlag( SHOW_AIRanges, CowRageDrawsNow() );
+		}
+		if ( old.showColliders != fresh.showColliders )
+		{
+			geralt.cowRageCollidersMode = 0;
+			theGame.SetShowFlag( SHOW_AIRanges, CowRageDrawsNow() );
 		}
 	}
 
@@ -574,6 +774,9 @@ function CowRageApproachTime() : float { return CowRageConfig().approachTime; }
 function CowRagePathScale() : float { return CowRageConfig().pathScale; }
 function CowRagePathStop() : float { return CowRageConfig().pathStop; }
 function CowRagePathCatchUp() : float { return CowRageConfig().pathCatchUp; }
+function CowRageArcherCooldown() : float { return CowRageConfig().archerCooldown; }
+function CowRageArcherDamage() : float { return CowRageConfig().archerDamage; }
+function CowRageArcher() : bool { return CowRageConfig().archer; }
 function CowRageShowZones() : bool { return CowRageConfig().showZones; }
 function CowRageZoneAngle() : float { return CowRageConfig().zoneAngle; }
 function CowRageCounterHits() : int { return CowRageConfig().counterHits; }
@@ -619,4 +822,60 @@ function CowRageFlyTime() : float { return CowRageConfig().flyTime; }
 function CowRageFlyHeight() : float { return CowRageConfig().flyHeight; }
 function CowRageRestTime() : float { return CowRageConfig().restTime; }
 function CowRageDamage() : float { return CowRageConfig().damage; }
+function CowRageColliderDamage() : float { return CowRageConfig().colliderDamage; }
+function CowRageColliderAttack() : name { return CowRageConfig().colliderAttack; }
+function CowRageMegaCooldown() : float { return CowRageConfig().megaCooldown; }
+function CowRageMegaAttackCount() : int { return CowRageConfig().megaAttackCount; }
+function CowRageMegaAttackPause() : float { return CowRageConfig().megaAttackPause; }
+function CowRageMegaSecondChance() : float { return CowRageConfig().megaSecondChance; }
+function CowRageMegaApproachTime() : float { return CowRageConfig().megaApproachTime; }
+function CowRageMegaFallDamage() : float { return CowRageConfig().megaFallDamage; }
+function CowRageMegaApproachSpeed( attack : int ) : float
+{
+	if ( attack == 1 )
+		return CowRageConfig().mega2ApproachSpeed;
+	return CowRageConfig().megaApproachSpeed;
+}
+function CowRageMegaAttackDistance( attack : int ) : float
+{
+	if ( attack == 1 )
+		return CowRageConfig().mega2AttackDistance;
+	return CowRageConfig().megaAttackDistance;
+}
+function CowRageMegaAttackSpeed( attack : int ) : float
+{
+	if ( attack == 1 )
+		return CowRageConfig().mega2AttackSpeed;
+	return CowRageConfig().megaAttackSpeed;
+}
+function CowRageMegaAttackTurn( attack : int ) : float
+{
+	if ( attack == 1 )
+		return CowRageConfig().mega2AttackTurn;
+	return CowRageConfig().megaAttackTurn;
+}
+function CowRageMegaBlend( attack : int ) : float
+{
+	if ( attack == 1 )
+		return CowRageConfig().mega2Blend;
+	return CowRageConfig().megaBlend;
+}
+function CowRageMegaPathScale( attack : int ) : float
+{
+	if ( attack == 1 )
+		return CowRageConfig().mega2PathScale;
+	return CowRageConfig().megaPathScale;
+}
+function CowRageMegaPathStop( attack : int ) : float
+{
+	if ( attack == 1 )
+		return CowRageConfig().mega2PathStop;
+	return CowRageConfig().megaPathStop;
+}
+function CowRageMega2Damage() : float { return CowRageConfig().mega2Damage; }
+function CowRageMega2Shake() : float { return CowRageConfig().mega2Shake; }
+function CowRageMega2ShakeAnim() : int { return CowRageConfig().mega2ShakeAnim; }
+function CowRageMega2Dust() : int { return CowRageConfig().mega2Dust; }
+function CowRageShowColliders() : bool { return CowRageConfig().showColliders; }
+function CowRageColliderPause() : float { return CowRageConfig().colliderPause; }
 function CowRageHitRadius() : float { return CowRageConfig().hitRadius; }

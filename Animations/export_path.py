@@ -8,6 +8,10 @@
 #      Туда же идёт сдвиг udders вдоль кости: по нему растягивается перемычка между телом и выменем.
 #   2. cow_paths.ws - этот самый сдвиг и поворот по кадрам, по ним корову ведёт скрипт мода, и масштаб вымени.
 # Если в сцене две коровы из настройки PAIR, экспортируются обе сразу.
+# Если коровы сидят друг на друге (cow_tower.py), экспортируется вся башня: по одной анимации на корову, снизу вверх.
+# Имена берутся из имени .blend: Megacow_walk_f.blend даст megacow_walk_f_1, _2 и _3. ANIM и PAIR не используются.
+# Все три записаны от одной точки, места нижней коровы: в игре три коровы стоят в одной точке и смотрят в одну
+# сторону, а анимации идут одновременно. Путь у них тоже общий, его ведёт нижняя.
 # Ключи в сцене не меняются. Берутся кадры от Start до End на таймлайне.
 #
 # Запуск: сцена с коровой -> вкладка Scripting -> Open -> этот файл -> Run Script.
@@ -169,7 +173,41 @@ def split_pair(cow, first, last, info, flies):
     return frames, rest
 
 
-def export_re(cow, first, last, rest, file):
+def tower_cows():
+    """Коровы башни снизу вверх или None. Сидящая узнаётся по соединениям из cow_tower.py"""
+    cows = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE' and 'udders' in o.data.bones]
+    links = {o: [c.target for c in o.pose.bones["pelvis"].constraints
+                 if c.type == 'CHILD_OF' and c.name.startswith("Tower ") and c.target] for o in cows}
+    if not any(links.values()):
+        return None
+    out = [o for o in cows if not links[o]]
+    if len(out) != 1:
+        raise RuntimeError("Башня должна стоять на одной корове, а сами по себе движутся: " +
+                           (", ".join(o.name for o in out) or "ни одной"))
+    while len(out) < len(cows):
+        more = [o for o in cows if o not in out and any(c in out for c in links[o])]
+        if not more:
+            raise RuntimeError("Не понял, кто на ком сидит")
+        out += sorted(more, key=lambda o: o.name)
+    return out
+
+
+def split_tower(cows, first, last):
+    """Общий путь башни и для каждой коровы положение Root и pelvis по кадрам, всё от места нижней коровы."""
+    scene = bpy.context.scene
+    frames, rest = split_root(cows[0], first, last)
+    out = [[] for _ in cows]
+    for i, f in enumerate(range(first, last + 1)):
+        scene.frame_set(f)
+        low = cows[0].pose.bones["Root"].matrix
+        back = rest[i] @ low.inverted() @ cows[0].matrix_world.inverted()       # из сцены в место коровы в игре
+        for cow, poses in zip(cows, out):
+            root = rest[i] if cow == cows[0] else cow.data.bones["Root"].matrix_local
+            poses.append((root.copy(), back @ cow.matrix_world @ cow.pose.bones["pelvis"].matrix))
+    return frames, out
+
+
+def export_re(cow, first, last, rest, file, pelvis=None):
     """Экспорт плагином с временной копией анимации, где вместо движения Root записан остаток."""
     if not addon_utils.check("blender_re_animations_plugin")[1]:
         raise RuntimeError("Не включён плагин для файлов .re")
@@ -186,9 +224,14 @@ def export_re(cow, first, last, rest, file):
         bpy.ops.object.mode_set(mode='OBJECT')
 
     temp = action.copy()
+    lead = cow.pose.bones["pelvis"]
+    muted = [c for c in lead.constraints if pelvis and not c.mute]
     try:
+        for c in muted:                     # соединения башни уже посчитаны в pelvis
+            c.mute = True
         for c in list(temp.fcurves):
-            if c.data_path.startswith('pose.bones["Root"].') and not c.data_path.endswith('scale'):
+            if (c.data_path.startswith('pose.bones["Root"].') and not c.data_path.endswith('scale')
+                    or pelvis and c.data_path.startswith('pose.bones["pelvis"].')):
                 temp.fcurves.remove(c)
         cow.animation_data.action = temp
         turn = {'QUATERNION': 'rotation_quaternion', 'AXIS_ANGLE': 'rotation_axis_angle'}.get(
@@ -198,6 +241,11 @@ def export_re(cow, first, last, rest, file):
             root.matrix = m
             root.keyframe_insert('location', frame=f)
             root.keyframe_insert(turn, frame=f)
+            if pelvis:
+                layer.update()
+                lead.matrix = pelvis[f - first]
+                for p in ('location', turn, 'scale'):
+                    lead.keyframe_insert(p, frame=f)
 
         # плагин берёт первый выделенный скелет, поэтому Геральт должен быть снят с выделения
         bpy.ops.object.select_all(action='DESELECT')
@@ -207,6 +255,8 @@ def export_re(cow, first, last, rest, file):
                                   reset_bone_roll=False, create_root_bone=False,
                                   rotate_imported_object=False)
     finally:
+        for c in muted:
+            c.mute = False
         cow.animation_data.action = action
         bpy.data.actions.remove(temp)
         scene.frame_start, scene.frame_end = first, last
@@ -260,7 +310,22 @@ def write_scales(file, scales):
             track[...] = data
 
 
+PART = 200          # кадров в одной функции
+
+
+def write_parts(kind, arg, name, lines):
+    """Кадры одной анимации отдельными функциями. Большую функцию движок не выдерживает: REDkit падает при загрузке скриптов."""
+    calls, out = [], []
+    for i in range(0, len(lines), PART):
+        func = "CowRage%s_%s_%d" % (kind, re.sub(r"\W", "_", name), i // PART)
+        calls.append("\t\t%s( %s );" % (func, arg))
+        out += ["", "function %s( out %s : array< %s > )" % (func, arg, "float" if arg == "moves" else "Vector"), "{"]
+        out += lines[i:i + PART] + ["}"]
+    return calls, out
+
+
 def write_script():
+    parts = []
     out = ["// Made by Animations/export_path.py, do not edit: the next export replaces this file.",
            "// One element is one frame: X = meters to the right, Y = meters forward, Z = turn to the left in degrees,",
            "// all counted from the place and direction of the cow in the first frame.",
@@ -274,7 +339,10 @@ def write_script():
         with open(file, encoding="utf-8") as f:
             data = json.load(f)
         out += ["", "\tif ( animation == '%s' )" % name, "\t{"]
-        out += ["\t\tpath.PushBack( Vector( %.4ff, %.4ff, %.2ff ) );" % tuple(v) for v in data["frames"]]
+        calls, funcs = write_parts("Path", "path", name,
+                                   ["\tpath.PushBack( Vector( %.4ff, %.4ff, %.2ff ) );" % tuple(v) for v in data["frames"]])
+        out += calls
+        parts += funcs
         out += ["\t\treturn %.3ff;" % data["fps"], "\t}"]
     out += ["", "\treturn 0.0f;", "}", "",
             "// Scale of the bone 'udders' in every frame, along the axes of the bone in the game. Empty = it does not change",
@@ -285,7 +353,10 @@ def write_script():
             data = json.load(f)
         if data.get("udders"):
             out += ["", "\tif ( animation == '%s' )" % name, "\t{"]
-            out += ["\t\tscales.PushBack( Vector( %.4ff, %.4ff, %.4ff ) );" % tuple(v) for v in data["udders"]]
+            calls, funcs = write_parts("Scale", "scales", name,
+                                       ["\tscales.PushBack( Vector( %.4ff, %.4ff, %.4ff ) );" % tuple(v) for v in data["udders"]])
+            out += calls
+            parts += funcs
             out += ["\t}"]
     out += ["}", "",
             "// How far the bone 'udders' is moved along itself in every frame, m. Empty = it does not move",
@@ -296,7 +367,9 @@ def write_script():
             data = json.load(f)
         if data.get("udders") and any(data.get("udder_move", [])):
             out += ["", "\tif ( animation == '%s' )" % name, "\t{"]
-            out += ["\t\tmoves.PushBack( %.4ff );" % v for v in data["udder_move"]]
+            calls, funcs = write_parts("Move", "moves", name, ["\tmoves.PushBack( %.4ff );" % v for v in data["udder_move"]])
+            out += calls
+            parts += funcs
             out += ["\t}"]
     out += ["}", "",
             "// The attack of two cows. The second one relative to the first at the start: X = meters to the right, Y = meters",
@@ -316,7 +389,7 @@ def write_script():
             out += ["\t\t%s = %.4ff;" % (k, p[j]) for k, j in
                     (("lift", "lift"), ("thrown", "throw"), ("land", "land"), ("up", "up"))]
             out += ["\t\treturn true;", "\t}"]
-    out += ["\treturn false;", "}", ""]
+    out += ["\treturn false;", "}"] + parts + [""]
     with open(SCRIPT, "w", encoding="utf-8-sig", newline="\r\n") as f:
         f.write("\n".join(out))
 
@@ -342,9 +415,18 @@ def main():
         raise RuntimeError("На диске почти нет места: свободно %.0f МБ" % free)
 
     lines = []
-    pair = pair_cows()
+    tower = tower_cows()
+    pair = None if tower else pair_cows()
     try:
-        if pair:
+        if tower:
+            name = os.path.splitext(os.path.basename(bpy.data.filepath))[0].lower()
+            if not name:
+                raise RuntimeError("Сначала сохрани сцену: из имени файла берётся имя анимации")
+            frames, poses = split_tower(tower, first, last)
+            for i, cow in enumerate(tower):
+                report = export_cow(cow, "%s_%d" % (name, i + 1), first, last, None, False, (frames, poses[i]))
+                lines += ["%s -> %s" % (cow.name, report[0])] + report[1:]
+        elif pair:
             info = read_pair(pair, first, last)
             for i, cow in enumerate(pair):
                 lines += export_cow(cow, PAIR[cow.name], first, last, info, i == 1)
@@ -364,7 +446,7 @@ def main():
         bpy.context.window_manager.popup_menu(draw, title="Экспорт готов", icon='INFO')
 
 
-def export_cow(cow, anim, first, last, pair, flies):
+def export_cow(cow, anim, first, last, pair, flies, tower=None):
     """Анимация одной коровы и её путь. Возвращает строки отчёта."""
     if not re.fullmatch(r"[A-Za-z0-9_]+", anim):
         raise RuntimeError("В имени анимации можно только латинские буквы, цифры и _")
@@ -378,14 +460,18 @@ def export_cow(cow, anim, first, last, pair, flies):
     temp = os.path.join(RE_FOLDER, anim + "_export_temp")
     try:
         remove_temp(temp)
-        if pair:
+        pelvis = None
+        if tower:
+            frames, rest = tower[0], [p[0] for p in tower[1]]
+            pelvis = [p[1] for p in tower[1]]
+        elif pair:
             frames, rest = split_pair(cow, first, last, pair, flies)
         else:
             frames, rest = split_root(cow, first, last)
         scales = read_scales(cow, first, last)
         udders = [[round(c, 4) for c in v] for v in scales.pop("udders", [])]
         move = read_move(cow, first, last)
-        export_re(cow, first, last, rest, temp + ".re")
+        export_re(cow, first, last, rest, temp + ".re", pelvis)
         if not os.path.isfile(temp + ".re") or os.path.getsize(temp + ".re") < 1000:
             raise RuntimeError("Анимация не записалась в папку " + RE_FOLDER)
         write_scales(temp + ".re", scales)

@@ -131,12 +131,17 @@ function CowRageShakePowerNow() : float
 
 function CowRagePlayDust( place : Vector )
 {
+	CowRagePlayDustNumber( place, CowRageDustNow() );
+}
+
+function CowRagePlayDustNumber( place : Vector, number : int )
+{
 	var template : CEntityTemplate;
 	var dust     : CEntity;
 	var file     : string;
 	var effect   : name;
 
-	file = CowRageDustFile( CowRageDustNow(), effect );
+	file = CowRageDustFile( number, effect );
 	template = (CEntityTemplate)LoadResource( file, true );
 	if ( template )
 		dust = theGame.CreateEntity( template, place );

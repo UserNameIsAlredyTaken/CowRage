@@ -5,6 +5,12 @@
 // Yellow = the attack event is running, there is no damage yet, Geralt is outside of the zone.
 // Red    = the same, but Geralt is in the zone: he is hit if he stays there until the end of the event.
 // White  = the zone at the moment of the hit, stays where it was for a second.
+//
+// Colliders of the mega cow, see CCowRageColliders in cow_tower.ws: console command cowcolliders, ShowColliders in the config file.
+// They are drawn on the cows from colliderCows, in the tower and out of it, in the second attack on all three cows.
+// Console command cowactive draws them only while they hit.
+// Grey = there is no attack now, yellow = they hit, red = this part has touched Geralt.
+//
 // The counterattack has a sphere on the udder instead of a zone: red = it has touched Geralt, he is hit at that moment.
 
 import class CBoxAttackRange extends CAIAttackRange
@@ -42,6 +48,66 @@ var cowRageZoneSize : float;			// its radius
 @addField(CR4Player)
 var cowRageZonesMode : int;				// 0 = as in the config file, 1 = on, 2 = off; lasts until the game is stopped
 
+@addField(CR4Player)
+var cowRageCollidersMode : int;			// the same for the colliders, 3 = only while they hit
+
+function CowRageCollidersNow() : bool
+{
+	if ( thePlayer.cowRageCollidersMode == 0 )
+		return CowRageShowColliders();
+	return thePlayer.cowRageCollidersMode != 2;
+}
+
+// Something of this has to be drawn
+function CowRageDrawsNow() : bool
+{
+	return CowRageZonesNow() || CowRageCollidersNow();
+}
+
+// Shows and hides the colliders
+exec function cowcolliders()
+{
+	var geralt : CR4Player;
+	var text   : string;
+
+	geralt = thePlayer;
+	if ( CowRageCollidersNow() && geralt.cowRageCollidersMode != 3 )
+	{
+		geralt.cowRageCollidersMode = 2;
+		text = "colliders: off";
+	}
+	else
+	{
+		geralt.cowRageCollidersMode = 1;
+		text = "colliders: on, cows " + CowRageConfig().colliderCows;
+	}
+	theGame.SetShowFlag( SHOW_AIRanges, CowRageDrawsNow() );
+	theGame.GetGuiManager().ShowNotification( text );
+	LogChannel( 'CowRage', text );
+}
+
+// Shows the colliders only while they hit, the second call hides them
+exec function cowactive()
+{
+	var geralt : CR4Player;
+	var text   : string;
+
+	geralt = thePlayer;
+	if ( geralt.cowRageCollidersMode == 3 )
+	{
+		geralt.cowRageCollidersMode = 2;
+		text = "active colliders: off";
+	}
+	else
+	{
+		geralt.cowRageCollidersMode = 3;
+		text = "active colliders: on";
+	}
+	theGame.SetShowFlag( SHOW_AIRanges, CowRageDrawsNow() );
+	theGame.GetGuiManager().ShowNotification( text );
+	LogChannel( 'CowRage', text );
+}
+
 function CowRageZonesNow() : bool
 {
 	if ( thePlayer.cowRageZonesMode == 0 )
@@ -58,7 +124,7 @@ function CowRageSetZones( enable : bool )
 		geralt.cowRageZonesMode = 1;
 	else
 		geralt.cowRageZonesMode = 2;
-	theGame.SetShowFlag( SHOW_AIRanges, enable );
+	theGame.SetShowFlag( SHOW_AIRanges, CowRageDrawsNow() );
 }
 
 // Turns the drawing of all zones on and off, the damage does not change
@@ -110,7 +176,7 @@ function CowRageShowZone()
 {
 	cowRageZoneShown = true;
 	EnableVisualDebug( SHOW_AIRanges, true );
-	if ( CowRageZonesNow() )
+	if ( CowRageDrawsNow() )
 		theGame.SetShowFlag( SHOW_AIRanges, true );
 }
 
@@ -124,6 +190,17 @@ function OnVisualDebug( frame : CScriptedRenderFrame, flag : EShowFlags )
 		CowRageDrawFall( frame );
 		CowRageDrawZone( frame );
 	}
+	if ( cowRageZoneShown && flag == SHOW_AIRanges && cowRageSquad && IsAlive() && thePlayer.cowRageCollidersMode == 3 )
+	{
+		// after the hit they are left till the end of the event
+		if ( cowRageSquad.GetTower().CanTouch( this )
+			|| ( cowRageMegaTouch == 2 && cowRageSquad.GetTower().IsEventAttack() ) )
+			CowRageGetColliders().Draw( frame, true );
+	}
+	else if ( cowRageZoneShown && flag == SHOW_AIRanges && cowRageSquad && IsAlive() && CowRageCollidersNow()
+		&& ( CowRageHasColliders() || cowRageSquad.GetTower().IsEventAttack() ) )
+		CowRageGetColliders().Draw( frame, cowRageSquad.GetTower().CanTouch( this )
+			|| ( cowRageMegaTouch == 2 && cowRageSquad.GetTower().IsEventAttack() ) );
 }
 
 // Called every frame while the show flag is on

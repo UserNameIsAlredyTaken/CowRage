@@ -146,8 +146,11 @@ class CCowRageSquad
 	private var attacker    : CNewNPC;		// the cow whose turn it is now, NULL = none
 	private var turn        : int;			// index of the cow that goes next
 	private var nextAttack  : float;		// when the next cow may go
+	private var archer      : CNewNPC;		// the bandit instead of the third cow, fights by the AI of the game
+	private var rush        : CNewNPC;		// the cow that has fallen on Geralt: it does not wait for nextAttack
 	private var defeated    : bool;			// all cows are dead
 	private var pair        : CCowRagePair;	// the attack of two cows
+	private var tower       : CCowRageTower;	// the mega cow, see cow_tower.ws
 
 	public function Setup( angle : float )
 	{
@@ -155,6 +158,8 @@ class CCowRageSquad
 		side.Setup( angle );
 		pair = new CCowRagePair in this;
 		pair.Setup( theGame.GetEngineTimeAsSeconds() );
+		tower = new CCowRageTower in this;
+		tower.Setup( this, theGame.GetEngineTimeAsSeconds() );
 		nextSeries = theGame.GetEngineTimeAsSeconds() + CowRageSeriesPause();
 		nextAttack = theGame.GetEngineTimeAsSeconds() + CowRageAttackCooldown();
 	}
@@ -162,6 +167,39 @@ class CCowRageSquad
 	public function GetPair() : CCowRagePair
 	{
 		return pair;
+	}
+
+	public function GetTower() : CCowRageTower
+	{
+		return tower;
+	}
+
+	// In the order of their slots
+	public function GetCows( out res : array< CNewNPC > )
+	{
+		res = cows;
+	}
+
+	// After the mega cow the attacks begin with the usual pause
+	public function DelayAttacks( now : float )
+	{
+		nextAttack = MaxF( nextAttack, now + CowRageAttackCooldown() );
+	}
+
+	// The mega cow goes before all other attacks when its time has come, but does not stop those that have already begun.
+	// All three cows must be alive and free.
+	private function StartTower( now : float ) : bool
+	{
+		var i : int;
+
+		if ( !tower.IsDue( now ) || cows.Size() < 3 )
+			return false;
+		for ( i = 0; i < 3; i += 1 )
+		{
+			if ( !IsReady( cows[i], now ) || cows[i].cowRageStriking || cows[i].cowRageCounterOrder || cows[i].cowRageAttackOrder )
+				return false;
+		}
+		return tower.Start( cows, now );
 	}
 
 	// The attack of two cows goes first when its time has come, but the attacks that have already begun are not stopped.
@@ -196,6 +234,13 @@ class CCowRageSquad
 			return false;
 		}
 
+		if ( tower.IsActive() )
+		{
+			tower.Check( now );
+			DelayAttacks( now );
+			return false;
+		}
+
 		if ( attacker )
 		{
 			// killed or knocked down on the way
@@ -204,7 +249,11 @@ class CCowRageSquad
 			return false;
 		}
 
-		if ( !thePlayer.IsAlive() || StartPair( now ) || now < nextAttack )
+		// killed, knocked down or busy with a body: the usual pause for everybody
+		if ( rush && !IsReady( rush, now ) )
+			rush = NULL;
+
+		if ( !thePlayer.IsAlive() || StartTower( now ) || StartPair( now ) || ( now < nextAttack && rush != cow ) )
 			return false;
 
 		for ( i = 0; i < cows.Size(); i += 1 )
@@ -219,6 +268,7 @@ class CCowRageSquad
 					return false;
 
 				attacker = cow;
+				rush = NULL;
 				turn = index + 1;
 				if ( turn >= cows.Size() )
 					turn = 0;
@@ -226,6 +276,23 @@ class CCowRageSquad
 			}
 		}
 		return false;
+	}
+
+	// This cow attacks as soon as the attack of two cows is over, without AttackCooldown. The order goes on after it.
+	public function SetNextTurn( cow : CNewNPC )
+	{
+		var i : int;
+
+		for ( i = 0; i < cows.Size(); i += 1 )
+		{
+			if ( cows[i] == cow )
+			{
+				turn = i;
+				rush = cow;
+				LogChannel( 'CowRage', "cow " + cow.cowRageSlot + ": attacks next" );
+				return;
+			}
+		}
 	}
 
 	public function EndTurn( cow : CNewNPC, now : float )
@@ -285,6 +352,25 @@ class CCowRageSquad
 	public function AddCow( cow : CNewNPC )
 	{
 		cows.PushBack( cow );
+	}
+
+	// He is not in the list of cows: no turns, no help, no pair attack and no bar on the screen
+	public function SetArcher( bandit : CNewNPC )
+	{
+		var i : int;
+
+		archer = bandit;
+		for ( i = 0; i < cows.Size(); i += 1 )
+			MakeFriends( cows[i] );
+	}
+
+	// The cow and the archer do not fight each other
+	public function MakeFriends( cow : CNewNPC )
+	{
+		if ( !archer || !cow )
+			return;
+		archer.SetAttitude( cow, AIA_Friendly );
+		cow.SetAttitude( archer, AIA_Friendly );
 	}
 
 	// A body that is already rising counts too: nothing can stop it
@@ -651,7 +737,17 @@ function OnPreAttackEvent( animEventName : name, animEventType : EAnimationEvent
 			LogChannel( 'CowRage', "cow " + cowRageSlot + ": the udder did not touch Geralt" );
 	}
 
-	wrappedMethod( animEventName, animEventType, data, animInfo );
+	// 'mega_touch' only says when the colliders hit, the game must not look for targets in its zone
+	if ( animEventName == 'mega_touch' )
+	{
+		cowRageMegaAttack = data.attackName;
+		cowRageMegaParry = data.Can_Parry_Attack;
+		CowRageMegaTouchEvent( animEventType );
+	}
+	else if ( animEventName == 'mega_turn' )
+		CowRageMegaTurnEvent( animEventType );
+	else
+		wrappedMethod( animEventName, animEventType, data, animInfo );
 
 	if ( animEventType == AET_DurationStart && cowRageCountering && cowRageSphereReady )
 	{
@@ -671,7 +767,7 @@ function CowRageSkipZone()
 
 // The same steps as the game makes when a weapon touches somebody, see OnCollisionFromItem
 @addMethod(CActor)
-function CowRageTouchHit( target : CGameplayEntity, data : CPreAttackEventData, animInfo : SAnimationEventAnimInfo ) : bool
+function CowRageTouchHit( target : CGameplayEntity, data : CPreAttackEventData, animation : name, time : float ) : bool
 {
 	var parriedBy : array< CActor >;
 	var weaponId  : SItemUniqueId;
@@ -681,14 +777,14 @@ function CowRageTouchHit( target : CGameplayEntity, data : CPreAttackEventData, 
 	weaponId = GetInventory().GetItemFromSlot( data.weaponSlot );
 	if ( !GetInventory().IsIdValid( weaponId ) || data.attackName == '' )
 	{
-		LogChannel( 'CowRage', "the udder touched Geralt, but there is no hit: the event has no attackName or the slot " + data.weaponSlot + " is empty" );
+		LogChannel( 'CowRage', "the cow touched Geralt, but there is no hit: there is no attackName or the slot " + data.weaponSlot + " is empty" );
 		return false;
 	}
 
 	hitTargets.Clear();
 	hitTargets.PushBack( target );
 	parriedBy = TestParryAndCounter( data, weaponId, parried, countered );
-	DoAttack( data, weaponId, parried, countered, parriedBy, GetAnimNameFromEventAnimInfo( animInfo ), GetLocalAnimTimeFromEventAnimInfo( animInfo ) );
+	DoAttack( data, weaponId, parried, countered, parriedBy, animation, time );
 	return true;
 }
 
@@ -725,7 +821,7 @@ function CowRageMoveSphere( scale : Vector )
 		if ( cowRageSphereHit )
 		{
 			LogChannel( 'CowRage', "cow " + cowRageSlot + ": the udder touched Geralt, radius " + size );
-			CowRageTouchHit( thePlayer, cowRageSphereData, cowRageSphereInfo );
+			CowRageTouchHit( thePlayer, cowRageSphereData, GetAnimNameFromEventAnimInfo( cowRageSphereInfo ), GetLocalAnimTimeFromEventAnimInfo( cowRageSphereInfo ) );
 		}
 	}
 
@@ -743,11 +839,21 @@ function CowRageStopSphere()
 	cowRageSphereReady = false;
 }
 
-// Geralt is his own capsule, as in the physics of the game
 function CowRageTouchesGeralt( center : Vector, size : float ) : bool
 {
+	var low    : Vector;
+	var high   : Vector;
+	var radius : float;
+
+	radius = CowRageGeraltBody( low, high );
+	low.Z = ClampF( center.Z, low.Z, high.Z );
+	return VecDistance( center, low ) <= size + radius;
+}
+
+// Geralt is his own capsule, as in the physics of the game. Returns its radius and the ends of its middle line.
+function CowRageGeraltBody( out low : Vector, out high : Vector ) : float
+{
 	var body   : CMovingPhysicalAgentComponent;
-	var point  : Vector;
 	var radius : float;
 	var height : float;
 
@@ -760,9 +866,11 @@ function CowRageTouchesGeralt( center : Vector, size : float ) : bool
 		height = body.GetCapsuleHeight();
 	}
 
-	point = thePlayer.GetWorldPosition();
-	point.Z = ClampF( center.Z, point.Z + radius, point.Z + MaxF( radius, height - radius ) );
-	return VecDistance( center, point ) <= size + radius;
+	low = thePlayer.GetWorldPosition();
+	high = low;
+	low.Z += radius;
+	high.Z += MaxF( radius, height - radius );
+	return radius;
 }
 
 @addField(CNewNPC)
@@ -840,7 +948,11 @@ function OnTakeDamage( action : W3DamageAction )
 	if ( HasTag( 'cow' ) )
 		CowRageUpdateHealth();
 
-	wrappedMethod( action );
+	// the mega cow loses the health of its lower cow
+	if ( cowRageSquad && cowRageSquad.GetTower().IsUpper( this ) )
+		cowRageSquad.GetTower().TakeBlow( this, action );
+	else if ( !cowRageSquad || !cowRageSquad.GetTower().IsSameBlow( this, action ) )
+		wrappedMethod( action );
 }
 
 // Brings the maximum to the value from the settings, the part of health that is left stays the same
@@ -1151,7 +1263,7 @@ function ReactToBeingHit( damageAction : W3DamageAction, optional buffNotApplied
 			CowRageSplit();
 		else if ( !damageAction.IsDoTDamage() )
 		{
-			CowRagePlayHit( CowRageChooseHit( damageAction.GetSwingDirection() ) );
+			cowRageSquad.GetTower().GetReacting( this ).CowRagePlayHit( CowRageChooseHit( damageAction.GetSwingDirection() ) );
 			if ( damageAction.IsActionMelee() )
 				CowRageCountHit();
 		}
@@ -1165,7 +1277,8 @@ function ReactToBeingHit( damageAction : W3DamageAction, optional buffNotApplied
 @addMethod(CNewNPC)
 function CowRageCountHit()
 {
-	if ( !cowRageRaised || cowRageStriking || cowRageCounterOrder || cowRageHelpBody || cowRageSquad.GetPair().IsActive() )
+	if ( !cowRageRaised || cowRageTowerReady || cowRageStriking || cowRageCounterOrder || cowRageHelpBody || cowRageSquad.GetPair().IsActive()
+		|| cowRageSquad.GetTower().IsActive() )
 		return;
 
 	cowRageHitsTaken += 1;
@@ -1235,6 +1348,9 @@ function CowRageSplit()
 
 	for ( i = 1; i < 3; i += 1 )
 	{
+		if ( i == 2 && CowRageArcher() && CowRageCreateArcher( squad, i ) )
+			continue;
+
 		// each copy appears on the side of its own point
 		pos = GetWorldPosition() + VecFromHeading( squad.GetSlotAngle( i ) ) * 2.5f;
 		if ( theGame.GetWorld().NavigationFindSafeSpot( pos, 1.0f, 5.0f, safePos ) )
@@ -1253,9 +1369,11 @@ function CowRageJoin( squad : CCowRageSquad, slot : int )
 {
 	cowRageSquad = squad;
 	cowRageSlot = slot;
+	cowRageTowerRole = slot;
 	if ( !cowRageReviving )
 		squad.AddCow( this );			// a revived cow takes the place of the body later
 	SetAttitude( thePlayer, AIA_Hostile );
+	squad.MakeFriends( this );
 	CowRageUpdateEnemy();
 	AddAnimEventCallback( 'sword', 'OnAnimEvent_CowRageSword' );
 	AddAnimEventCallback( 'heal', 'OnAnimEvent_CowRageHeal' );
@@ -1265,6 +1383,9 @@ function CowRageJoin( squad : CCowRageSquad, slot : int )
 	AddAnimEventCallback( 'counter_turn', 'OnAnimEvent_CowRageCounterTurn' );
 	AddAnimEventCallback( 'pair_fly_start', 'OnAnimEvent_CowRagePairThrow' );
 	AddAnimEventCallback( 'pair_fall', 'OnAnimEvent_CowRagePairFall' );
+	AddAnimEventCallback( 'mega_touch', 'OnAnimEvent_CowRageMegaTouch' );
+	AddAnimEventCallback( 'mega_turn', 'OnAnimEvent_CowRageMegaTurn' );
+	AddAnimEventCallback( 'mega_fall', 'OnAnimEvent_CowRageMegaFall' );
 	CowRageTakeControl();
 	AddTimer( 'CowRageWatchdogTimer', 1.0f, true );
 	CowRageUpdateHealth();
@@ -1447,6 +1568,19 @@ function CowRageGraphLoop( animation : name ) : int
 		case 'walk_r' :			return 3;
 		case 'walk_b' :			return 4;
 		case 'walk_l' :			return 5;
+		case 'megacow_walk_f_1' :	return 6;
+		case 'megacow_walk_f_2' :	return 7;
+		case 'megacow_walk_f_3' :	return 8;
+		case 'megacow_walk_r_1' :	return 9;
+		case 'megacow_walk_r_2' :	return 10;
+		case 'megacow_walk_r_3' :	return 11;
+		case 'megacow_walk_b_1' :	return 12;
+		case 'megacow_walk_b_2' :	return 13;
+		case 'megacow_walk_b_3' :	return 14;
+		case 'megacow_walk_l_1' :	return 15;
+		case 'megacow_walk_l_2' :	return 16;
+		case 'megacow_walk_l_3' :	return 17;
+		default :				return 0;
 	}
 	return 0;
 }
@@ -1486,7 +1620,7 @@ function CowRageSetLoop( animation : name )
 		return;
 
 	loop = CowRageGraphLoop( animation );
-	inGraph = SetBehaviorVariable( 'CowRageLoop', loop ) && ( loop > 0 || animation == '' );
+	inGraph = SetBehaviorVariable( 'CowRageLoops', loop ) && ( loop > 0 || animation == '' );
 
 	if ( !inGraph && animation != '' )
 		component.PlayAnimationOnSkeleton( animation, 0.0f, true, true, 1.0f, false );
@@ -1576,6 +1710,7 @@ function ReduceDamage( out damageData : W3DamageAction )
 {
 	var cow   : CNewNPC;
 	var sword : bool;
+	var arrow : bool;
 	var part  : float;
 
 	cow = (CNewNPC)damageData.attacker;
@@ -1587,17 +1722,51 @@ function ReduceDamage( out damageData : W3DamageAction )
 			part = CowRageCounterDamage();
 		else if ( cow.cowRageComboOn )
 			part = CowRageSeriesDamage();
-		damageData.processedDmg.vitalityDamage = part * 3500.0f;
+		if ( cow.cowRageTowerReady )
+			part = CowRageSwordDamage();		// the attack event of the mega cow, as one usual strike
+		if ( cow.cowRageColliderHit )
+			part = cow.cowRageColliderDamage;
 	}
+	arrow = cow && cow.cowRageArcherSquad && damageData.IsActionRanged();
+	if ( arrow )
+		part = CowRageArcherDamage();
+	if ( sword || arrow )
+		damageData.processedDmg.vitalityDamage = part * 3500.0f;
 
 	wrappedMethod( damageData );
 
-	if ( sword )
+	if ( sword || arrow )
 	{
 		if ( part <= 0.0f )
 			damageData.processedDmg.vitalityDamage = 0.0f;		// the game raises it to at least 1
-		LogChannel( 'CowRage', "sword hit, damage before dodge and Quen: " + damageData.processedDmg.vitalityDamage );
+		if ( arrow )
+			LogChannel( 'CowRage', "arrow hit, damage before dodge and Quen: " + damageData.processedDmg.vitalityDamage );
+		else
+			LogChannel( 'CowRage', "sword hit, damage before dodge and Quen: " + damageData.processedDmg.vitalityDamage );
 	}
+}
+
+// The way between two points of the path in the world, when the path is directed to "heading"
+function CowRagePathStep( from : Vector, to : Vector, heading : float ) : Vector
+{
+	var front : Vector;
+	var right : Vector;
+
+	front = VecFromHeading( heading );
+	right.X = front.Y;
+	right.Y = -front.X;
+	return right * ( to.X - from.X ) + front * ( to.Y - from.Y );
+}
+
+// Between two frames the place is counted proportionally
+function CowRagePathPoint( out path : array< Vector >, frame : float ) : Vector
+{
+	var i : int;
+
+	i = FloorF( frame );
+	if ( i >= path.Size() - 1 )
+		return path[ path.Size() - 1 ];
+	return path[i] + ( path[ i + 1 ] - path[i] ) * ( frame - i );
 }
 
 // ---------------------------------------------------------------- squad tree
@@ -1649,6 +1818,8 @@ class CBTTaskCowSquad extends IBehTreeTask
 	var pairClose  : bool;			// it does not collide with the other cow of the pair
 	var flying     : bool;
 	var wasPhysical : bool;			// physical movement state before the flight
+	var towerWalks : bool;			// this cow leads the mega cow and walks
+	var towerStep  : int;			// same numbers as in StartStep
 
 	latent function Main() : EBTNodeStatus
 	{
@@ -1713,6 +1884,7 @@ class CBTTaskCowSquad extends IBehTreeTask
 		npc.cowRageLastTick = theGame.GetEngineTimeAsSeconds();
 		EndStrike( npc );
 		EndBypass( npc );
+		LeaveTower( npc );
 		npc.CowRageSetReviveSpeed( 1.0f );
 		if ( npc.IsAlive() )		// the death animation begins from the pose of the slot
 			npc.CowRagePlaySlot( '', 'NPC_ANIM_SLOT', 0.0f, 0.0f );
@@ -1939,6 +2111,9 @@ class CBTTaskCowSquad extends IBehTreeTask
 		var pair     : CCowRagePair;
 		var role     : int;			// in the attack of two cows, -1 = this cow does not take part
 		var oldRole  : int;
+		var tower    : CCowRageTower;
+		var towerRole : int;		// while the cows run together for the mega cow, -1 = they do not
+		var oldTower : int;
 
 		var checkTime : float;
 		var checkCow  : Vector;
@@ -1952,6 +2127,8 @@ class CBTTaskCowSquad extends IBehTreeTask
 		routeCheck = 0.0f;
 		pair = npc.cowRageSquad.GetPair();
 		oldRole = -1;
+		oldTower = -1;
+		tower = npc.cowRageSquad.GetTower();
 
 		while ( npc.IsAlive() && npc.cowRageSquad )
 		{
@@ -1964,6 +2141,24 @@ class CBTTaskCowSquad extends IBehTreeTask
 				continue;
 
 			npc.cowRageSquad.UpdateSide( npc, now );
+			tower.Check( now );
+			if ( tower.IsWanted() )
+			{
+				going = false;
+				walking = false;
+				left = 0;
+				helpEnd = 0.0f;
+				npc.cowRageSquad.EndTurn( npc, now );
+				pair.Interrupt( npc, now );
+				EndPair( npc );
+				EndBypass( npc );
+				StopRoute( npc );
+				ResetSpeed( npc );
+				npc.CowRageSetLoop( CowRageIdleAnim() );
+				StayInTower( npc );
+				last = theGame.GetEngineTimeAsSeconds();
+				continue;
+			}
 			if ( !going && npc.cowRageSquad.StartTurn( npc, now ) )
 			{
 				going = true;
@@ -1989,14 +2184,16 @@ class CBTTaskCowSquad extends IBehTreeTask
 			// the way to the place of the pair attack is the same as to the body, only there is no body
 			pair.Check( now );
 			role = pair.GetRole( npc );
-			if ( role != oldRole )
+			towerRole = tower.GetRunRole( npc );
+			if ( role != oldRole || towerRole != oldTower )
 				helpEnd = 0.0f;
 			oldRole = role;
-			if ( role < 0 && pairClose )
+			oldTower = towerRole;
+			if ( role < 0 && towerRole < 0 && pairClose )
 				EndPair( npc );
 
 			body = npc.cowRageHelpBody;
-			helping = role >= 0 || ( body && body.cowRageWantsHelp );
+			helping = role >= 0 || towerRole >= 0 || ( body && body.cowRageWantsHelp );
 			toLook = toGeralt;
 			if ( helping )
 			{
@@ -2004,7 +2201,9 @@ class CBTTaskCowSquad extends IBehTreeTask
 				{
 					helpEnd = now + 15.0f;
 					if ( role >= 0 )
-						StartPairRun( pair, role );
+						StartRun( pair.GetPlace( role ), pair.GetHeading( role ) );
+					else if ( towerRole >= 0 )
+						StartRun( tower.GetPlace( towerRole ), tower.GetHeading( towerRole ) );
 					else
 						StartHelp( npc, body );
 				}
@@ -2032,7 +2231,7 @@ class CBTTaskCowSquad extends IBehTreeTask
 			if ( npc.cowRageCounterOrder && !thePlayer.IsAlive() )
 				npc.cowRageCounterOrder = false;
 
-			if ( role < 0 && ( npc.cowRageCounterOrder || strike || npc.cowRageAttackOrder ) )
+			if ( role < 0 && towerRole < 0 && ( npc.cowRageCounterOrder || strike || npc.cowRageAttackOrder ) )
 			{
 				counter = npc.cowRageCounterOrder;
 				npc.cowRageCounterOrder = false;
@@ -2123,14 +2322,30 @@ class CBTTaskCowSquad extends IBehTreeTask
 				}
 			}
 
-			if ( role < 0 && helping && now >= helpEnd )
+			if ( towerRole >= 0 )
+			{
+				if ( ( far < 3.0f || towerRole == 0 ) && !pairClose )
+				{
+					pairClose = true;
+					npc.RemoveTimer( 'CowRageCollisionsTimer' );
+					npc.EnableCharacterCollisions( false );
+				}
+				tower.SetReady( towerRole, helpArrived && AbsF( AngleDistance( VecHeading( helpFace ), npc.GetHeading() ) ) <= 3.0f, now );
+				if ( now >= helpEnd && !tower.IsStarted() )
+				{
+					tower.Break( "cow " + npc.cowRageSlot + " has waited too long, to its place " + far + " m" );
+					continue;
+				}
+			}
+
+			if ( role < 0 && towerRole < 0 && helping && now >= helpEnd )
 			{
 				LogChannel( 'CowRage', "cow " + npc.cowRageSlot + ": cannot reach the place beside the body, " + far + " m are left" );
 				body.cowRageHelpFails += 1;
 				npc.cowRageHelpBody = NULL;		// the body asks for help again
 				continue;
 			}
-			if ( role < 0 && helping && helpArrived && AbsF( AngleDistance( VecHeading( helpFace ), npc.GetHeading() ) ) <= 3.0f )
+			if ( role < 0 && towerRole < 0 && helping && helpArrived && AbsF( AngleDistance( VecHeading( helpFace ), npc.GetHeading() ) ) <= 3.0f )
 			{
 				walking = false;
 				EndBypass( npc );
@@ -2285,6 +2500,110 @@ class CBTTaskCowSquad extends IBehTreeTask
 		npc.CowRageSetLoop( '' );
 	}
 
+	// The mega cow: the lower cow leads the tower, the others only stay in it
+	private latent function StayInTower( npc : CNewNPC )
+	{
+		var tower : CCowRageTower;
+		var now   : float;
+		var last  : float;
+
+		tower = npc.cowRageSquad.GetTower();
+		towerWalks = false;
+		npc.cowRageTowerReady = true;
+		last = theGame.GetEngineTimeAsSeconds();
+		while ( npc.IsAlive() && tower.IsWanted() )
+		{
+			SleepOneFrame();
+			now = theGame.GetEngineTimeAsSeconds();
+			npc.cowRageLastTick = now;
+			npc.cowRageCounterOrder = false;
+			npc.cowRageAttackOrder = false;
+			if ( now > last && tower.IsWanted() )
+			{
+				tower.Update( npc, now, now - last );
+				if ( npc.cowRageTowerRole == 0 && tower.IsStanding() )
+					LeadTower( npc, tower, now, now - last );
+			}
+			last = now;
+		}
+		EndBypass( npc );
+		StopRoute( npc );
+		tower.Leave( npc );
+	}
+
+	// Between the attacks the mega cow goes after Geralt as one cow does: looks at him all the time, the animation is chosen by
+	// the direction of the walk, obstacles are passed by the route of the game. The upper cows are attached and follow.
+	private function LeadTower( npc : CNewNPC, tower : CCowRageTower, now : float, delta : float )
+	{
+		var mover    : CMovementAdjustor;
+		var toGeralt : Vector;
+		var dir      : Vector;
+		var ahead    : Vector;
+		var turn     : EulerAngles;
+		var dist     : float;
+		var left     : float;		// to the place of the attack
+		var speed    : float;
+		var gap      : float;
+
+		toGeralt = thePlayer.GetWorldPosition() - npc.GetWorldPosition();
+		toGeralt.Z = 0.0f;
+		dist = VecLength( toGeralt );
+		left = dist - tower.GetDistance();
+
+		if ( left <= 0.0f && tower.IsAttackTime( now ) )
+		{
+			EndBypass( npc );
+			StopRoute( npc );
+			towerWalks = false;
+			tower.StartAttack( now );
+			return;
+		}
+
+		mover = npc.GetMovingAgentComponent().GetMovementAdjustor();
+		if ( dist > 0.1f )
+		{
+			turn.Yaw = ClampF( AngleDistance( VecHeading( toGeralt ), npc.GetHeading() ) / delta, -CowRageWalkTurn(), CowRageWalkTurn() );
+			mover.AddOneFrameRotationVelocity( turn );
+		}
+
+		// before the time of the attack it does not start again after every small step of Geralt
+		if ( !towerWalks && !tower.IsAttackTime( now ) )
+			gap = CowRageStartDistance();
+		if ( left <= gap )
+		{
+			EndBypass( npc );
+			StopRoute( npc );
+			towerWalks = false;
+			tower.StandStill( now );
+			return;
+		}
+
+		speed = tower.GetWalkSpeed();
+		UpdateRoute( npc, npc.GetWorldPosition() + toGeralt * ( left / dist ), true, now );
+		dir = toGeralt * ( 1.0f / dist );
+		if ( routed && RoutePoint( npc, ahead ) )
+			dir = ahead;
+		if ( !towerWalks )
+			probeTime = 0.0f;
+		dir = Unstick( npc, dir, speed, now );
+		towerStep = ChooseStep( npc, dir, towerStep, towerWalks );
+		towerWalks = true;
+		tower.SetWalk( towerStep, speed );
+
+		if ( leaving )
+			mover.AddOneFrameTranslationVelocity( ( leaveTo - npc.GetWorldPosition() ) * ( speed / MaxF( 0.1f, VecDistance( leaveTo, npc.GetWorldPosition() ) ) ) );
+		else if ( routed || now < bypassEnd )
+			mover.AddOneFrameTranslationVelocity( dir * speed );
+		else
+			mover.AddOneFrameTranslationVelocity( dir * MinF( speed, ( left + 0.1f ) / delta ) );
+	}
+
+	private function LeaveTower( npc : CNewNPC )
+	{
+		if ( npc.cowRageSquad )
+			npc.cowRageSquad.GetTower().Leave( npc );
+	}
+
 	// The helper starts. Its place is chosen once, by the position of Geralt at this moment, and does not move any more:
 	// to the left or to the right of the line from Geralt to the body, the helper looks at the body across this line.
 	// If both places are inside obstacles, those turned by 30 and then by 60 degrees are tried.
@@ -2353,13 +2672,13 @@ class CBTTaskCowSquad extends IBehTreeTask
 
 	// ------------------------------------------------ attack of two cows
 
-	private function StartPairRun( pair : CCowRagePair, role : int )
+	private function StartRun( place : Vector, heading : float )
 	{
 		helpKnown = false;		// there is no body to go around
 		helpNear = 0.0f;
 		helpLast = 0.0f;
 		helpNearest = false;
-		SetHelpPlace( pair.GetPlace( role ), VecFromHeading( pair.GetHeading( role ) ) * -1.0f );
+		SetHelpPlace( place, VecFromHeading( heading ) * -1.0f );
 	}
 
 	// Both cows begin this in the same frame. Until the throw they stand still for the game and the animation carries
@@ -2441,8 +2760,8 @@ class CBTTaskCowSquad extends IBehTreeTask
 			if ( delta <= 0.0f || pair.GetRole( npc ) < 0 )
 				continue;
 
-			now = PathPoint( path, time * fps );
-			place = base + PathStep( path[0], now, heading );
+			now = CowRagePathPoint( path, time * fps );
+			place = base + CowRagePathStep( path[0], now, heading );
 
 			if ( role == 0 )
 			{
@@ -2471,12 +2790,12 @@ class CBTTaskCowSquad extends IBehTreeTask
 				pair.SetThrown();
 				target = thePlayer.GetWorldPosition();
 				CowRageOnGround( target );
-				now = PathPoint( path, land * fps );
+				now = CowRagePathPoint( path, land * fps );
 				npc.cowRageFallPlace = target;
 				npc.cowRageFallState = 1;
-				shift = target - base - PathStep( path[0], now, heading ) - PathStep( Vector( 0.0f, 0.0f, 0.0f ), pelvis, heading + now.Z );
+				shift = target - base - CowRagePathStep( path[0], now, heading ) - CowRagePathStep( Vector( 0.0f, 0.0f, 0.0f ), pelvis, heading + now.Z );
 				LogChannel( 'CowRage', "cow " + npc.cowRageSlot + ": thrown at " + time + " s, to Geralt " + VecDistance2D( target, base ) + " m" );
-				now = PathPoint( path, time * fps );
+				now = CowRagePathPoint( path, time * fps );
 			}
 
 			if ( aimed )
@@ -2508,6 +2827,7 @@ class CBTTaskCowSquad extends IBehTreeTask
 				}
 				if ( !npc.IsAlive() )
 					continue;
+				npc.cowRageSquad.SetNextTurn( npc );
 			}
 
 			if ( landed )
@@ -3072,21 +3392,21 @@ class CBTTaskCowSquad extends IBehTreeTask
 					part = Clamp( FloorF( time * fps ), 0, moves.Size() - 2 );
 					far = moves[part] + ( moves[part + 1] - moves[part] ) * ClampF( time * fps - part, 0.0f, 1.0f );
 				}
-				npc.CowRageScaleUdder( PathPoint( udder, time * fps ), far );
+				npc.CowRageScaleUdder( CowRagePathPoint( udder, time * fps ), far );
 				if ( npc.cowRageCountering )
-					npc.CowRageMoveSphere( PathPoint( udder, time * fps ) );
+					npc.CowRageMoveSphere( CowRagePathPoint( udder, time * fps ) );
 			}
 
 			// where the cow must be now and how far it is from there
-			pos = PathPoint( path, time * fps );
-			place += PathStep( last, pos, heading ) * scale;
+			pos = CowRagePathPoint( path, time * fps );
+			place += CowRagePathStep( last, pos, heading ) * scale;
 			last = pos;
 			error = place - npc.GetWorldPosition();
 			error.Z = 0.0f;
 			maxError = MaxF( maxError, VecLength( error ) );
 
 			// the turn to Geralt
-			next = PathPoint( path, ( time + delta ) * fps );
+			next = CowRagePathPoint( path, ( time + delta ) * fps );
 			toGeralt = thePlayer.GetWorldPosition() - npc.GetWorldPosition();
 			toGeralt.Z = 0.0f;
 			toHero = VecLength( toGeralt );
@@ -3106,7 +3426,7 @@ class CBTTaskCowSquad extends IBehTreeTask
 			velocity = error * ( 1.0f / delta );
 			if ( VecLength( velocity ) > CowRagePathCatchUp() )
 				velocity = velocity * ( CowRagePathCatchUp() / VecLength( velocity ) );
-			velocity += PathStep( pos, next, heading ) * ( scale / delta );
+			velocity += CowRagePathStep( pos, next, heading ) * ( scale / delta );
 
 			// Too close to Geralt: only the part of the way that is left to the limit. The path goes on from the place
 			// where the cow was stopped, so it does not jump forward when Geralt steps back. The way back is not limited.
@@ -3154,29 +3474,6 @@ class CBTTaskCowSquad extends IBehTreeTask
 			note = "; stopped near Geralt";
 		LogChannel( 'CowRage', "path " + animation + ": moved " + VecDistance2D( npc.GetWorldPosition(), begin ) + " m, must be " + VecDistance2D( place, begin )
 			+ "; turned " + AngleDistance( npc.GetHeading(), first ) + " degrees; largest error " + maxError + " m" + note );
-	}
-
-	// The way between two points of the path in the world, when the path is directed to "heading"
-	private function PathStep( from : Vector, to : Vector, heading : float ) : Vector
-	{
-		var front : Vector;
-		var right : Vector;
-
-		front = VecFromHeading( heading );
-		right.X = front.Y;
-		right.Y = -front.X;
-		return right * ( to.X - from.X ) + front * ( to.Y - from.Y );
-	}
-
-	// Between two frames the place is counted proportionally
-	private function PathPoint( out path : array< Vector >, frame : float ) : Vector
-	{
-		var i : int;
-
-		i = FloorF( frame );
-		if ( i >= path.Size() - 1 )
-			return path[ path.Size() - 1 ];
-		return path[i] + ( path[ i + 1 ] - path[i] ) * ( frame - i );
 	}
 
 	// If Geralt is close and in the way, the direction bends along a circle around him.
