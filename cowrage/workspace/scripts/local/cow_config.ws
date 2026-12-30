@@ -56,6 +56,7 @@ class CCowRageConfig
 	public var pairDamage : float;
 	public var pairRadius : float;
 	public var pairSelfDamage : float;
+	public var pairSpinDamage : float;
 	public var pairShake : float;
 	public var pairThrowAnim : name;
 	public var pairFlyAnim : name;
@@ -122,10 +123,10 @@ class CCowRageConfig
 	public var colliderAttack : name;
 	// The mega cow
 	public var megaCooldown : float;
+	public var megaGatherDistance : float;
 	public var megaAttackCount : int;
 	public var megaAttackPause : float;
 	public var megaSecondChance : float;
-	public var megaApproachTime : float;
 	public var megaFallDamage : float;
 	public var megaApproachSpeed : float;
 	public var megaAttackDistance : float;
@@ -209,6 +210,7 @@ class CCowRageConfig
 	default pairFree = 5.0f;	// nothing stands closer to this place, m
 	default pairDamage = 0.1f;	// part of Geralt's starting vitality
 	default pairRadius = 3.0f;	// how far the damage goes from the place of the fall, m
+	default pairSpinDamage = 0.1f;
 	default pairSelfDamage = 20.0f;	// health the thrown cow loses at the fall
 	default pairShake = 1.0f;	// shake of the camera at the fall, 1 = the strongest one of the game
 	default pairThrowAnim = 'pair_throw';
@@ -276,10 +278,10 @@ class CCowRageConfig
 	default colliderDamage = 0.01f;
 	default colliderAttack = 'attack_heavy';
 	default megaCooldown = 50.0f;
+	default megaGatherDistance = 10.0f;
 	default megaAttackCount = 3;
 	default megaAttackPause = 2.0f;
 	default megaSecondChance = 0.5f;
-	default megaApproachTime = 10.0f;
 	default megaFallDamage = 50.0f;
 	default megaApproachSpeed = 2.0f;
 	default megaAttackDistance = 3.0f;
@@ -439,6 +441,7 @@ class CCowRageConfig
 		if ( key == "pairfree" ) { pairFree = MaxF( 0.0f, Number( key, value, pairFree ) ); return true; }
 		if ( key == "pairdamage" ) { pairDamage = MaxF( 0.0f, Number( key, value, pairDamage ) ); return true; }
 		if ( key == "pairradius" ) { pairRadius = MaxF( 0.0f, Number( key, value, pairRadius ) ); return true; }
+		if ( key == "pairspindamage" ) { pairSpinDamage = MaxF( 0.0f, Number( key, value, pairSpinDamage ) ); return true; }
 		if ( key == "pairselfdamage" ) { pairSelfDamage = MaxF( 0.0f, Number( key, value, pairSelfDamage ) ); return true; }
 		if ( key == "pairshake" ) { pairShake = ClampF( Number( key, value, pairShake ), 0.0f, 1.0f ); return true; }
 		if ( key == "pairthrowanim" ) { pairThrowAnim = Word( key, value, asName, pairThrowAnim ); return true; }
@@ -504,10 +507,10 @@ class CCowRageConfig
 		if ( key == "colliderdamage" ) { colliderDamage = MaxF( 0.0f, Number( key, value, colliderDamage ) ); return true; }
 		if ( key == "colliderattack" ) { colliderAttack = Word( key, value, asName, colliderAttack ); return true; }
 		if ( key == "megacooldown" ) { megaCooldown = MaxF( 0.0f, Number( key, value, megaCooldown ) ); return true; }
+		if ( key == "megagatherdistance" ) { megaGatherDistance = MaxF( 1.0f, Number( key, value, megaGatherDistance ) ); return true; }
 		if ( key == "megaattackcount" ) { megaAttackCount = Max( 1, RoundMath( Number( key, value, megaAttackCount ) ) ); return true; }
 		if ( key == "megaattackpause" ) { megaAttackPause = MaxF( 0.0f, Number( key, value, megaAttackPause ) ); return true; }
 		if ( key == "megasecondchance" ) { megaSecondChance = ClampF( Number( key, value, megaSecondChance ), 0.0f, 1.0f ); return true; }
-		if ( key == "megaapproachtime" ) { megaApproachTime = MaxF( 0.0f, Number( key, value, megaApproachTime ) ); return true; }
 		if ( key == "megafalldamage" ) { megaFallDamage = MaxF( 0.0f, Number( key, value, megaFallDamage ) ); return true; }
 		if ( key == "megaapproachspeed" ) { megaApproachSpeed = MaxF( 0.1f, Number( key, value, megaApproachSpeed ) ); return true; }
 		if ( key == "megaattackdistance" ) { megaAttackDistance = MaxF( 0.1f, Number( key, value, megaAttackDistance ) ); return true; }
@@ -754,6 +757,7 @@ function CowRagePairMaxDistance() : float { return CowRageConfig().pairMaxDistan
 function CowRagePairFree() : float { return CowRageConfig().pairFree; }
 function CowRagePairDamage() : float { return CowRageConfig().pairDamage; }
 function CowRagePairRadius() : float { return CowRageConfig().pairRadius; }
+function CowRagePairSpinDamage() : float { return CowRageConfig().pairSpinDamage; }
 function CowRagePairSelfDamage() : float { return CowRageConfig().pairSelfDamage; }
 function CowRagePairShake() : float { return CowRageConfig().pairShake; }
 function CowRagePairThrowAnim() : name { return CowRageConfig().pairThrowAnim; }
@@ -825,10 +829,10 @@ function CowRageDamage() : float { return CowRageConfig().damage; }
 function CowRageColliderDamage() : float { return CowRageConfig().colliderDamage; }
 function CowRageColliderAttack() : name { return CowRageConfig().colliderAttack; }
 function CowRageMegaCooldown() : float { return CowRageConfig().megaCooldown; }
+function CowRageMegaGatherDistance() : float { return CowRageConfig().megaGatherDistance; }
 function CowRageMegaAttackCount() : int { return CowRageConfig().megaAttackCount; }
 function CowRageMegaAttackPause() : float { return CowRageConfig().megaAttackPause; }
 function CowRageMegaSecondChance() : float { return CowRageConfig().megaSecondChance; }
-function CowRageMegaApproachTime() : float { return CowRageConfig().megaApproachTime; }
 function CowRageMegaFallDamage() : float { return CowRageConfig().megaFallDamage; }
 function CowRageMegaApproachSpeed( attack : int ) : float
 {

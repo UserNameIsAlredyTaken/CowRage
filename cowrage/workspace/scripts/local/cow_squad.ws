@@ -744,6 +744,8 @@ function OnPreAttackEvent( animEventName : name, animEventType : EAnimationEvent
 		cowRageMegaParry = data.Can_Parry_Attack;
 		CowRageMegaTouchEvent( animEventType );
 	}
+	else if ( animEventName == 'pair_touch' )
+		CowRagePairTouchEvent( animEventType );
 	else if ( animEventName == 'mega_turn' )
 		CowRageMegaTurnEvent( animEventType );
 	else
@@ -978,6 +980,9 @@ function CowRageUpdateHealth()
 @wrapMethod(CNewNPC)
 function OnDeath( damageAction : W3DamageAction )
 {
+	if ( cowRageSquad && HasTag( 'cow' ) && !cowRageDead )
+		cowRageSquad.GetTower().LowerDies( this );
+
 	wrappedMethod( damageAction );
 
 	if ( HasTag( 'cow' ) && !cowRageDead )
@@ -1006,6 +1011,8 @@ function CowRagePlayDeath()
 	var turn      : EulerAngles;
 	var heading   : float;
 	var lying     : bool;
+	var tower     : bool;
+	var time      : float;
 
 	component = GetRootAnimatedComponent();
 	if ( !component )
@@ -1026,22 +1033,33 @@ function CowRagePlayDeath()
 	PauseRagdoll( true );
 	SetBehaviorVariable( 'HasRagdoll', 0.0f );
 	CowRageSetReviveSpeed( 1.0f );
-	if ( cowRageReviving && !cowRageWaiting && !cowRageOverGraph )
+	time = CowRageDeathTime();
+	if ( cowRageSquad )
+		tower = cowRageSquad.GetTower().StartDeath( this, time );		// the lower one of the mega cow, "time" is changed there
+	if ( !tower )
+		time = CowRageDeathTime();
+	if ( !tower && cowRageReviving && !cowRageWaiting && !cowRageOverGraph )
 		blended = CowRagePlaySlot( CowRageDeathAnim(), 'NPC_ANIM_SLOT', CowRageReviveDeathBlend(), 0.0f );
-	if ( !blended )
+	if ( !blended && !tower )
 	{
 		CowRagePlaySlot( '', 'NPC_ANIM_SLOT', 0.0f, 0.0f );
-		if ( lying )
+		if ( cowRageTowerLying )
+			CowRageHoldPose( CowRageTowerFinishAnim( 2, cowRageTowerRole ), cowRageSquad.GetTower().GetFinishTime() );
+		else if ( lying )
 			CowRageHoldPose( CowRageDeathAnim(), MaxF( 0.0f, CowRageDeathTime() - 0.02f ) );
 		else
 			component.PlayAnimationOnSkeleton( CowRageDeathAnim(), 0.0f, true, false, 1.0f, false );
 	}
 	cowRageDead = true;
-	if ( lying )
+	if ( lying || cowRageTowerLying )
 		AddTimer( 'CowRageDeathEndTimer', 0.1f, false );
 	else
-		AddTimer( 'CowRageDeathEndTimer', MaxF( 0.1f, CowRageDeathTime() - 0.07f ), false );
-	if ( blended )
+		AddTimer( 'CowRageDeathEndTimer', MaxF( 0.1f, time - 0.07f ), false );
+	if ( cowRageTowerLying )
+		LogChannel( 'CowRage', "cow " + cowRageSlot + ": killed by the fall, stays in this pose" );
+	else if ( tower )
+		LogChannel( 'CowRage', "death animation: " + CowRageTowerFinishAnim( 2, 0 ) + ", " + time + " s" );
+	else if ( blended )
 		LogChannel( 'CowRage', "death animation: " + CowRageDeathAnim() + ", killed while rising, blend " + CowRageReviveDeathBlend() );
 	else
 		LogChannel( 'CowRage', "death animation: " + CowRageDeathAnim() );
@@ -1124,6 +1142,7 @@ function CowRageRiseNow()
 		return;
 
 	EnableCharacterCollisions( false );
+	CowRageLieAsKilled();
 	copy = (CNewNPC)theGame.CreateEntity( template, GetWorldPosition(), GetWorldRotation() );
 	if ( !copy )
 	{
@@ -1222,7 +1241,13 @@ timer function CowRageReviveHitTimer( delta : float, id : int )
 @addMethod(CNewNPC)
 timer function CowRageDeathEndTimer( delta : float, id : int )
 {
-	CowRageHoldPose( CowRageDeathAnim(), MaxF( 0.0f, CowRageDeathTime() - 0.02f ) );
+	if ( cowRageTowerBody )
+	{
+		cowRageTowerBody = false;
+		TeleportWithRotation( cowRageTowerBodyPlace, GetWorldRotation() );
+	}
+	if ( !cowRageTowerLying )
+		CowRageHoldPose( CowRageDeathAnim(), MaxF( 0.0f, CowRageDeathTime() - 0.02f ) );
 	cowRageFallen = true;
 	if ( cowRageSquad )
 		cowRageSquad.CowHasFallen();
@@ -1238,6 +1263,7 @@ function CowRagePlayTrueDeath()
 	if ( !component )
 		return;
 
+	CowRageLieAsKilled();
 	component.PlayAnimationOnSkeleton( CowRageTrueDeathAnim(), 0.0f, true, false, 1.0f, false );
 	AddTimer( 'CowRageTrueDeathEndTimer', MaxF( 0.1f, CowRageTrueDeathTime() - 0.07f ), false );
 }
@@ -1373,6 +1399,7 @@ function CowRageJoin( squad : CCowRageSquad, slot : int )
 	if ( !cowRageReviving )
 		squad.AddCow( this );			// a revived cow takes the place of the body later
 	SetAttitude( thePlayer, AIA_Hostile );
+	ChangeThreatLevel( 5 );		// the highest in the game, the combat music counts it
 	squad.MakeFriends( this );
 	CowRageUpdateEnemy();
 	AddAnimEventCallback( 'sword', 'OnAnimEvent_CowRageSword' );
@@ -1383,9 +1410,11 @@ function CowRageJoin( squad : CCowRageSquad, slot : int )
 	AddAnimEventCallback( 'counter_turn', 'OnAnimEvent_CowRageCounterTurn' );
 	AddAnimEventCallback( 'pair_fly_start', 'OnAnimEvent_CowRagePairThrow' );
 	AddAnimEventCallback( 'pair_fall', 'OnAnimEvent_CowRagePairFall' );
+	AddAnimEventCallback( 'pair_touch', 'OnAnimEvent_CowRagePairTouch' );
 	AddAnimEventCallback( 'mega_touch', 'OnAnimEvent_CowRageMegaTouch' );
 	AddAnimEventCallback( 'mega_turn', 'OnAnimEvent_CowRageMegaTurn' );
 	AddAnimEventCallback( 'mega_fall', 'OnAnimEvent_CowRageMegaFall' );
+	AddAnimEventCallback( 'mega_damage', 'OnAnimEvent_CowRageMegaDamage' );
 	CowRageTakeControl();
 	AddTimer( 'CowRageWatchdogTimer', 1.0f, true );
 	CowRageUpdateHealth();
@@ -1545,6 +1574,8 @@ timer function CowRageWatchdogTimer( delta : float, id : int )
 		return;
 	}
 
+	if ( GetThreatLevel() != 5 )
+		ChangeThreatLevel( 5 );		// the game sets it itself when the cow appears
 	CowRageUpdateHealth();
 	CowRageGiveSword();
 	CowRageShowBossBars();
@@ -2324,7 +2355,7 @@ class CBTTaskCowSquad extends IBehTreeTask
 
 			if ( towerRole >= 0 )
 			{
-				if ( ( far < 3.0f || towerRole == 0 ) && !pairClose )
+				if ( far < 3.0f && !pairClose )
 				{
 					pairClose = true;
 					npc.RemoveTimer( 'CowRageCollisionsTimer' );
@@ -2738,6 +2769,7 @@ class CBTTaskCowSquad extends IBehTreeTask
 		npc.cowRagePairThrown = false;
 		npc.cowRagePairFallen = false;
 		npc.cowRagePairLying = false;
+		npc.cowRagePairTouch = 0;
 		npc.cowRagePairPlaying = true;
 		if ( role == 1 )
 		{
@@ -2774,6 +2806,7 @@ class CBTTaskCowSquad extends IBehTreeTask
 				continue;
 			}
 
+			TouchInPair( npc, animation, time );
 			if ( !pairAir && !landed && time >= lift )
 			{
 				pairAir = true;
@@ -2882,6 +2915,23 @@ class CBTTaskCowSquad extends IBehTreeTask
 			npc.CowRagePlaySlot( '', 'NPC_ANIM_SLOT', 0.0f, 0.0f );
 	}
 
+	// The flying cow hits Geralt with its body inside of the 'pair_touch' events
+	private function TouchInPair( npc : CNewNPC, animation : name, time : float )
+	{
+		var config : CCowRageConfig;
+		var part   : int;
+
+		if ( npc.cowRagePairTouch != 1 )
+			return;
+		part = npc.CowRageGetColliders().Update( thePlayer.IsAlive() );
+		if ( part < 0 )
+			return;
+		npc.cowRagePairTouch = 2;
+		config = CowRageConfig();
+		LogChannel( 'CowRage', "pair: cow " + npc.cowRageSlot + " touched Geralt with " + config.colliderBones[part] + ", time " + time );
+		npc.CowRageColliderTouch( CowRagePairSpinDamage(), CowRageColliderAttack(), config.colliderParry, animation, time );
+	}
+
 	private function EndAir( npc : CNewNPC )
 	{
 		if ( !pairAir )
@@ -2898,6 +2948,7 @@ class CBTTaskCowSquad extends IBehTreeTask
 		SetFlying( npc, false );
 		npc.cowRagePairPlaying = false;
 		npc.cowRagePairLying = false;
+		npc.cowRagePairTouch = 0;
 		if ( npc.cowRageFallState == 1 )
 			npc.cowRageFallState = 0;
 		if ( pairClose && npc.IsAlive() )

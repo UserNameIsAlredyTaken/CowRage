@@ -134,10 +134,14 @@ def hold_pose(obj, pb, frame):
         for c in curves:
             keys = c.keyframe_points
             before = [k for k in keys if k.co.x < frame + 0.5]
-            if not before or len(before) < len(keys) and before[-1].interpolation != 'CONSTANT' and before[-1].co.x < frame - 0.5:
+            if not before or before[-1].interpolation != 'CONSTANT' and before[-1].co.x < frame - 0.5:
+                # отдельный ключ, а не Constant на прежнем: иначе Constant получали бы и ключи, поставленные между ними
                 v = c.evaluate(frame)
                 for k in keys:
                     k.handle_left_type = k.handle_right_type = 'FREE'
+                if before and len(before) == len(keys) and c.extrapolation == 'CONSTANT':
+                    x, y = before[-1].co
+                    before[-1].handle_right = (x + (frame - x) / 3.0, y)
                 keys.insert(frame, v)
                 before = [k for k in keys if k.co.x < frame + 0.5]
             before[-1].interpolation = 'CONSTANT'
@@ -145,8 +149,20 @@ def hold_pose(obj, pb, frame):
 
 
 def key_pose(obj, pb, frame):
+    """Новый ключ Blender делает того же типа, что и предыдущий, а перед ним стоит Constant из hold_pose. Без замены на Bezier
+    Constant перешёл бы и на все ключи, которые поставят дальше. Тип ключа, который уже был на этом кадре, не меняется"""
+    names = ['pose.bones["%s"].%s' % (pb.name, p) for p in pose_paths(pb)]
+
+    def keys():
+        return {(c.data_path, c.array_index): k for c in obj.animation_data.action.fcurves if c.data_path in names
+                for k in c.keyframe_points if abs(k.co.x - frame) < 0.01}
+
+    was = set(keys())
     for p in pose_paths(pb):
         pb.keyframe_insert(p, frame=frame, group=pb.name)
+    for name, k in keys().items():
+        if name not in was:
+            k.interpolation = 'BEZIER'
 
 
 def refresh(scene, frame):

@@ -193,13 +193,13 @@ function OnVisualDebug( frame : CScriptedRenderFrame, flag : EShowFlags )
 	if ( cowRageZoneShown && flag == SHOW_AIRanges && cowRageSquad && IsAlive() && thePlayer.cowRageCollidersMode == 3 )
 	{
 		// after the hit they are left till the end of the event
-		if ( cowRageSquad.GetTower().CanTouch( this )
+		if ( cowRagePairTouch > 0 || cowRageSquad.GetTower().CanTouch( this )
 			|| ( cowRageMegaTouch == 2 && cowRageSquad.GetTower().IsEventAttack() ) )
 			CowRageGetColliders().Draw( frame, true );
 	}
 	else if ( cowRageZoneShown && flag == SHOW_AIRanges && cowRageSquad && IsAlive() && CowRageCollidersNow()
-		&& ( CowRageHasColliders() || cowRageSquad.GetTower().IsEventAttack() ) )
-		CowRageGetColliders().Draw( frame, cowRageSquad.GetTower().CanTouch( this )
+		&& ( CowRageHasColliders() || cowRagePairTouch > 0 || cowRageSquad.GetTower().IsEventAttack() ) )
+		CowRageGetColliders().Draw( frame, cowRagePairTouch > 0 || cowRageSquad.GetTower().CanTouch( this )
 			|| ( cowRageMegaTouch == 2 && cowRageSquad.GetTower().IsEventAttack() ) );
 }
 

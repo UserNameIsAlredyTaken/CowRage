@@ -15,6 +15,25 @@ var cowRagePairPlaying : bool;			// the animation is running
 @addField(CNewNPC)
 var cowRagePairLying : bool;			// it lies after the fall, a death now begins with the last pose
 
+// The colliders of the flying cow: 0 = do not hit, 1 = inside of a 'pair_touch' event, 2 = this event has already hit
+@addField(CNewNPC)
+var cowRagePairTouch : int;
+
+// While this event lasts, the flying cow hits Geralt with its colliders, one time in each event.
+// Its type is CExtAnimDurationEvent or CPreAttackEvent, only the first one comes here, see OnPreAttackEvent.
+@addMethod(CNewNPC)
+event OnAnimEvent_CowRagePairTouch( animEventName : name, animEventType : EAnimationEventType, animInfo : SAnimationEventAnimInfo )
+{
+	CowRagePairTouchEvent( animEventType );
+}
+
+@addMethod(CNewNPC)
+function CowRagePairTouchEvent( animEventType : EAnimationEventType )
+{
+	if ( cowRagePairPlaying )
+		cowRageSquad.GetPair().TakeTouch( animEventType );
+}
+
 @addMethod(CNewNPC)
 event OnAnimEvent_CowRagePairThrow( animEventName : name, animEventType : EAnimationEventType, animInfo : SAnimationEventAnimInfo )
 {
@@ -543,6 +562,25 @@ class CCowRagePair
 			cows[1].cowRagePairFallen = true;
 		else
 			cows[1].cowRagePairThrown = true;
+	}
+
+	public function TakeTouch( type : EAnimationEventType )
+	{
+		var cow : CNewNPC;
+
+		if ( !active || !cows[1] || !cows[1].cowRagePairPlaying )
+			return;
+		cow = cows[1];
+		if ( type == AET_Tick )
+			LogChannel( 'CowRage', "the 'pair_touch' event has no length, its type must be CExtAnimDurationEvent or CPreAttackEvent" );
+		else if ( type == AET_DurationEnd )
+			cow.cowRagePairTouch = 0;
+		else if ( cow.cowRagePairTouch == 0 || type == AET_DurationStart )
+		{
+			cow.cowRagePairTouch = 1;
+			cow.CowRageGetColliders().Reset();
+			LogChannel( 'CowRage', "pair: 'pair_touch' event, the colliders of cow " + cow.cowRageSlot + " hit" );
+		}
 	}
 
 	public function SetThrown()

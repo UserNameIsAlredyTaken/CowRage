@@ -12,6 +12,8 @@
 # Имена берутся из имени .blend: Megacow_walk_f.blend даст megacow_walk_f_1, _2 и _3. ANIM и PAIR не используются.
 # Все три записаны от одной точки, места нижней коровы: в игре три коровы стоят в одной точке и смотрят в одну
 # сторону, а анимации идут одновременно. Путь у них тоже общий, его ведёт нижняя.
+# Если верхняя корова в первом или последнем кадре стоит на земле в стороне, у неё свой путь: от своего места до места
+# нижней (сборка) или обратно (распад). Поэтому в начале и в конце она стоит в игре прямо под своим телом, без рывка.
 # Ключи в сцене не меняются. Берутся кадры от Start до End на таймлайне.
 #
 # Запуск: сцена с коровой -> вкладка Scripting -> Open -> этот файл -> Run Script.
@@ -173,6 +175,9 @@ def split_pair(cow, first, last, info, flies):
     return frames, rest
 
 
+BEHIND = 0.46       # на столько таз стоящей коровы позади её места в игре, м
+
+
 def tower_cows():
     """Коровы башни снизу вверх или None. Сидящая узнаётся по соединениям из cow_tower.py"""
     cows = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE' and 'udders' in o.data.bones]
@@ -193,10 +198,11 @@ def tower_cows():
 
 
 def split_tower(cows, first, last):
-    """Общий путь башни и для каждой коровы положение Root и pelvis по кадрам, всё от места нижней коровы."""
+    """Для каждой коровы её путь и положение Root и pelvis по кадрам. Путь у всех общий, кроме стоящих в стороне."""
     scene = bpy.context.scene
     frames, rest = split_root(cows[0], first, last)
     out = [[] for _ in cows]
+    ends = [[] for _ in cows]
     for i, f in enumerate(range(first, last + 1)):
         scene.frame_set(f)
         low = cows[0].pose.bones["Root"].matrix
@@ -204,7 +210,41 @@ def split_tower(cows, first, last):
         for cow, poses in zip(cows, out):
             root = rest[i] if cow == cows[0] else cow.data.bones["Root"].matrix_local
             poses.append((root.copy(), back @ cow.matrix_world @ cow.pose.bones["pelvis"].matrix))
-    return frames, out
+        if f in (first, last):
+            for cow, end in zip(cows, ends):
+                end.append(own_place(back @ cow.matrix_world, cow) if cow != cows[0] else None)
+    ways = [frames]
+    for poses, end in zip(out[1:], ends[1:]):
+        ways.append(own_way(frames, poses, *end) if any(end) else frames)
+    return ways, out
+
+
+def own_place(space, cow):
+    """Где стоит верхняя корова, если она на земле в стороне от нижней: X вправо, Y вперёд, поворот влево. Иначе None."""
+    pelvis = space @ cow.pose.bones["pelvis"].matrix.translation
+    v = space @ cow.pose.bones["spine1"].matrix.translation - pelvis
+    if pelvis.z > 1.3 or math.hypot(pelvis.x, pelvis.y + BEHIND) < 0.5:
+        return None
+    yaw = math.atan2(-v.x, v.y)
+    return pelvis.x - math.sin(yaw) * BEHIND, pelvis.y + math.cos(yaw) * BEHIND, math.degrees(yaw)
+
+
+def own_way(frames, poses, start, end):
+    """Плавный путь от start до end, None = место нижней коровы. Из поз он вычитается, на вид анимации не влияет."""
+    start, end = start or (0.0, 0.0, 0.0), end or (0.0, 0.0, 0.0)
+    out, zero = [], None
+    for i, (x, y, yaw) in enumerate(frames):
+        t = i / (len(frames) - 1)
+        t = t * t * (3.0 - 2.0 * t)
+        own = [a + (b - a) * t for a, b in zip(start, end)]
+        own_m = Matrix.Translation((own[0], own[1], 0.0)) @ Matrix.Rotation(math.radians(own[2]), 4, 'Z')
+        low_m = Matrix.Translation((x, y, 0.0)) @ Matrix.Rotation(math.radians(yaw), 4, 'Z')
+        poses[i] = (poses[i][0], own_m.inverted() @ poses[i][1])
+        if zero is None:
+            zero = (low_m @ own_m).inverted()
+        place = (zero @ low_m @ own_m).translation
+        out.append([round(place.x, 4), round(place.y, 4), round(yaw + own[2] - start[2], 2)])
+    return out
 
 
 def export_re(cow, first, last, rest, file, pelvis=None):
@@ -422,9 +462,9 @@ def main():
             name = os.path.splitext(os.path.basename(bpy.data.filepath))[0].lower()
             if not name:
                 raise RuntimeError("Сначала сохрани сцену: из имени файла берётся имя анимации")
-            frames, poses = split_tower(tower, first, last)
+            ways, poses = split_tower(tower, first, last)
             for i, cow in enumerate(tower):
-                report = export_cow(cow, "%s_%d" % (name, i + 1), first, last, None, False, (frames, poses[i]))
+                report = export_cow(cow, "%s_%d" % (name, i + 1), first, last, None, False, (ways[i], poses[i]))
                 lines += ["%s -> %s" % (cow.name, report[0])] + report[1:]
         elif pair:
             info = read_pair(pair, first, last)

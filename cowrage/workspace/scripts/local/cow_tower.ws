@@ -1,7 +1,9 @@
 ﻿// The mega cow: an ability of the squad, used once in MegaCooldown while all three cows are alive.
-// The cow with the most health becomes the lower one, the other two run to it, play megacow_start_* and sit on it.
+// The cow with the most health becomes the lower one, all three run to a place MegaGatherDistance away from Geralt, play megacow_start_*
+// and sit on each other.
 // The mega cow goes after Geralt as one cow, see LeadTower in cow_squad.ws, attacks MegaAttackCount times with MegaAttackPause
-// between the attacks and falls apart. It also falls apart when the lower cow is killed: then the upper ones lose MegaFallDamage.
+// between the attacks and falls apart with megacow_finish_*. When the lower cow is killed, it falls apart with megacow_finish_death_*:
+// then the upper ones lose MegaFallDamage.
 // Each animation is made of three, one for each cow, see tower_cows in Animations/export_path.py. All of them are counted
 // from the place of the lower cow, so for the game the three cows stand in one point, look in one direction and begin
 // their animations in the same frame. The lower cow walks, the other two are attached to it.
@@ -98,7 +100,89 @@ event OnAnimEvent_CowRageMegaFall( animEventName : name, animEventType : EAnimat
 		cowRageSquad.GetTower().Fall( this );
 }
 
-// The lower cow has been killed, the upper ones have fallen on the ground, see Break.
+@addField(CNewNPC)
+var cowRageTowerHurt : bool;			// its 'mega_damage' event has come
+
+@addField(CNewNPC)
+var cowRageTowerLying : bool;			// killed by the fall: the body stays in the pose of that moment
+
+@addField(CNewNPC)
+var cowRageTowerBody : bool;			// killed as the lower one: the body goes to this place when its animation ends
+
+@addField(CNewNPC)
+var cowRageTowerBodyPlace : Vector;
+
+// Event of megacow_finish_death_2 and _3: the cow has hit the ground and loses MegaFallDamage.
+// If it dies, it stays in the pose of this moment, see CowRagePlayDeath.
+@addMethod(CNewNPC)
+event OnAnimEvent_CowRageMegaDamage( animEventName : name, animEventType : EAnimationEventType, animInfo : SAnimationEventAnimInfo )
+{
+	var health : float;
+
+	if ( animEventType == AET_Duration || animEventType == AET_DurationEnd || cowRageTowerHurt || !IsAlive()
+		|| !cowRageSquad.GetTower().IsFalling( this ) )
+		return false;
+
+	cowRageTowerHurt = true;
+	health = GetStat( BCS_Vitality );
+	LogChannel( 'CowRage', "mega cow: 'mega_damage' event of cow " + ( cowRageTowerRole + 1 ) + " at " + cowRageSquad.GetTower().GetFinishTime()
+		+ " s, health " + health + ", the fall takes " + CowRageMegaFallDamage() );
+	if ( CowRageMegaFallDamage() <= 0.0f )
+		return false;
+	if ( health <= CowRageMegaFallDamage() )
+	{
+		cowRageTowerLying = true;
+		Kill( 'CowRage', true, thePlayer );
+	}
+	else
+		ForceSetStat( BCS_Vitality, health - CowRageMegaFallDamage() );
+}
+
+// The body of the lower cow has no tree any more, so it moves the tower itself until the last animation ends
+@addMethod(CNewNPC)
+timer function CowRageTowerBodyTimer( delta : float, id : int )
+{
+	if ( cowRageSquad.GetTower().IsFinishing() )
+		cowRageSquad.GetTower().Update( this, theGame.GetEngineTimeAsSeconds(), delta );
+	else
+		RemoveTimer( 'CowRageTowerBodyTimer' );
+}
+
+// The next animations of a body begin with the last pose of the usual death animation. There the pelvis is 1.162 m behind the point
+// of the cow and the head looks back. So the body is put where this pose lies in the same place.
+@addMethod(CNewNPC)
+function CowRageLieAsKilled()
+{
+	var pelvis : int;
+	var spine  : int;
+	var place  : Vector;
+	var pos    : Vector;
+	var dir    : Vector;
+	var turn   : EulerAngles;
+
+	if ( !cowRageTowerLying )
+		return;
+	cowRageTowerLying = false;
+	pelvis = GetBoneIndex( 'pelvis' );
+	spine = GetBoneIndex( 'spine3' );
+	if ( pelvis >= 0 && spine >= 0 )
+	{
+		pos = GetBoneWorldPositionByIndex( pelvis );
+		dir = pos - GetBoneWorldPositionByIndex( spine );
+		dir.Z = 0.0f;
+		turn = GetWorldRotation();
+		if ( VecLength( dir ) > 0.05f )
+			turn.Yaw = VecHeading( dir );
+		place = pos + VecFromHeading( turn.Yaw ) * 1.162f;
+		pos = GetWorldPosition();
+		place.Z = pos.Z;
+		CowRageOnGround( place );
+		TeleportWithRotation( place, turn );
+	}
+	CowRageHoldPose( CowRageDeathAnim(), MaxF( 0.0f, CowRageDeathTime() - 0.02f ) );
+}
+
+// The lower cow has been killed, but megacow_finish_death_* is not played: the upper cows get on the ground at once, see Break.
 // It is not done at once: the death of the lower cow is still being counted then.
 @addMethod(CNewNPC)
 timer function CowRageTowerFallTimer( delta : float, id : int )
@@ -188,7 +272,35 @@ function CowRageTowerStartAnim( role : int ) : name
 	return '';
 }
 
-// Where the upper cows stand in the first frame of megacow_start_*, from the lower cow: X = to the right, Y = forward, m,
+// kind: 1 = the time of the mega cow is over, 2 = the lower cow is killed
+function CowRageTowerFinishAnim( kind : int, role : int ) : name
+{
+	switch ( ( kind - 1 ) * 3 + role )
+	{
+		case 0 :	return 'megacow_finish_1';
+		case 1 :	return 'megacow_finish_2';
+		case 2 :	return 'megacow_finish_3';
+		case 3 :	return 'megacow_finish_death_1';
+		case 4 :	return 'megacow_finish_death_2';
+		case 5 :	return 'megacow_finish_death_3';
+		default :	return '';
+	}
+	return '';
+}
+
+// When the body of an upper cow goes down in the animation: X = from, Y = to, seconds. In this time the cow gets to the height of
+// the ground under its last place. Measured in Megacow_finish.blend and Megacow_finish_death.blend, matters only on a slope.
+function CowRageTowerFallTime( kind : int, role : int ) : Vector
+{
+	if ( kind == 2 )
+		return Vector( 1.4f, 1.7f, 0.0f, 0.0f );
+	if ( role == 1 )
+		return Vector( 1.0f, 1.6f, 0.0f, 0.0f );
+	return Vector( 0.3f, 0.7f, 0.0f, 0.0f );
+}
+
+// Only if megacow_start_2 and _3 have no own ways in cow_paths.ws, see own_way in export_path.py: then all of the animation is
+// counted from the lower cow. Where the upper cows stand in its first frame, from the lower cow: X = to the right, Y = forward, m,
 // Z = how far the cow is turned to the left. Measured in Megacow_start.blend: change it if the cows are moved there.
 function CowRageTowerStartPlace( role : int ) : Vector
 {
@@ -216,7 +328,7 @@ class CCowRageTower
 {
 	private var squad     : CCowRageSquad;
 	private var cows      : array< CNewNPC >;	// from the lower one to the upper one
-	private var phase     : int;			// 0 = there is no mega cow, 1 = the cows run to the lower one, 2 = they are at their places or in the tower
+	private var phase     : int;			// 0 = there is no mega cow, 1 = the cows run to their places, 2 = they are at their places or in the tower
 	private var built     : bool;			// the upper cows are attached to the lower one
 	private var next      : float;			// when the mega cow may be used again
 	private var nextTry   : float;
@@ -235,7 +347,27 @@ class CCowRageTower
 
 	private var starting      : bool;				// the start animation is played
 	private var startEnd      : float;
-	private var loopAt        : float;				// when the walk is put under the start animation
+	private var startBegin    : float;
+	private var startFps      : float;
+	private var startOwn      : bool;				// the upper cows have their own ways, from their places to the lower cow
+	private var startMiddle   : array< Vector >;	// the way of the middle cow
+	private var startUpper    : array< Vector >;
+	private var startPlaces   : array< Vector >;	// where the cows really stood
+	private var startTurns    : array< float >;
+	private var loopAt        : float;				// when the walk is put under the start animation, the idle one under the last animation
+
+	private var dying         : bool;				// the lower cow is being killed now, see LowerDies
+	private var finish        : int;				// the last animation is played, see CowRageTowerFinishAnim, 0 = not yet
+	private var finishStart   : float;
+	private var finishEnd     : float;
+	private var finishTick    : float;				// this frame is already done
+	private var finishFps     : float;
+	private var finishLow     : array< Vector >;	// the ways of the cows
+	private var finishMiddle  : array< Vector >;
+	private var finishUpper   : array< Vector >;
+	private var finishPlace   : Vector;				// where the tower stood
+	private var finishHeading : float;
+	private var finishShifts  : array< Vector >;	// from the last place of the way to a free place on the ground
 	private var attacksLeft   : int;
 	private var attacking     : bool;				// the attack is played instead of a walk
 	private var standing      : bool;				// between the attacks: goes after Geralt
@@ -281,17 +413,25 @@ class CCowRageTower
 		return phase == 0 && now >= next && now >= nextTry;
 	}
 
-	// All three cows are free. The lower one stays where it is and turns so that there is a place for the other two,
-	// to Geralt if possible.
+	// All three cows are free. They run to a point MegaGatherDistance away from Geralt, the one nearest to all three,
+	// where the start animation has enough place and nothing is on the way to Geralt. The lower cow looks at him if possible.
 	public function Start( all : array< CNewNPC >, now : float ) : bool
 	{
 		var low     : int;
-		var i       : int;
+		var i, j    : int;
+		var geralt  : Vector;
+		var spot    : Vector;
 		var pos     : Vector;
 		var first   : Vector;
 		var second  : Vector;
+		var test1   : Vector;
+		var test2   : Vector;
 		var heading : float;
+		var look    : float;
 		var turn    : float;
+		var way     : float;
+		var best    : float;
+		var radius  : float;
 		var found   : bool;
 		var other   : CNewNPC;
 
@@ -302,26 +442,48 @@ class CCowRageTower
 				low = i;
 		}
 
-		pos = all[low].GetWorldPosition();
-		heading = VecHeading( thePlayer.GetWorldPosition() - pos );
-		for ( i = 0; i < 24 && !found; i += 1 )
+		LoadStart();
+		geralt = thePlayer.GetWorldPosition();
+		radius = all[low].GetRadius();
+		best = -1.0f;
+		for ( i = 0; i < 36; i += 1 )
 		{
-			turn = 15.0f * ( ( i + 1 ) / 2 );
-			if ( i % 2 == 1 )
-				turn = -turn;
-			first = StartPlace( pos, AngleNormalize( heading + turn ), 1 );
-			second = StartPlace( pos, AngleNormalize( heading + turn ), 2 );
-			found = IsFree( pos, first, all[low].GetRadius() ) && IsFree( pos, second, all[low].GetRadius() );
+			spot = geralt + VecFromHeading( 10.0f * i ) * CowRageMegaGatherDistance();
+			way = VecDistance2D( all[0].GetWorldPosition(), spot ) + VecDistance2D( all[1].GetWorldPosition(), spot )
+				+ VecDistance2D( all[2].GetWorldPosition(), spot );
+
+			// the checks of the place are slow, so only a better one is checked
+			if ( ( best >= 0.0f && way >= best ) || !CowRageOnGround( spot ) || !IsFree( geralt, spot, radius ) )
+				continue;
+
+			found = false;
+			for ( j = 0; j < 12 && !found; j += 1 )
+			{
+				turn = 30.0f * ( ( j + 1 ) / 2 );
+				if ( j % 2 == 1 )
+					turn = -turn;
+				look = AngleNormalize( VecHeading( geralt - spot ) + turn );
+				test1 = StartPlace( spot, look, 1 );
+				test2 = StartPlace( spot, look, 2 );
+				found = IsFree( spot, test1, radius ) && IsFree( spot, test2, radius );
+			}
+			if ( !found )
+				continue;
+
+			best = way;
+			pos = spot;
+			first = test1;
+			second = test2;
+			heading = look;
 		}
-		if ( !found )
+		if ( best < 0.0f )
 		{
 			if ( !noPlace )
-				LogChannel( 'CowRage', "mega cow: no free place around cow " + all[low].cowRageSlot + ", the cows go on with the usual attacks and look again every second" );
+				LogChannel( 'CowRage', "mega cow: no free place " + CowRageMegaGatherDistance() + " m around Geralt, the cows go on with the usual attacks and look again every second" );
 			noPlace = true;
 			return false;
 		}
 		noPlace = false;
-		heading = AngleNormalize( heading + turn );
 
 		cows.Clear();
 		cows.PushBack( all[low] );
@@ -348,11 +510,13 @@ class CCowRageTower
 		for ( i = 0; i < 3; i += 1 )
 		{
 			cows[i].cowRageTowerRole = i;
-			headings.PushBack( AngleNormalize( heading + CowRageTowerStartPlace( i ).Z ) );
+			headings.PushBack( StartHeading( heading, i ) );
 			ready.PushBack( false );
 		}
 		phase = 1;
 		built = false;
+		finish = 0;
+		dying = false;
 		starting = false;
 		attacking = false;
 		standing = false;
@@ -360,14 +524,51 @@ class CCowRageTower
 		LogChannel( 'CowRage', "mega cow: the lower one is cow " + cows[0].cowRageSlot + ", health " + cows[0].GetStat( BCS_Vitality )
 			+ ", the middle one is cow " + cows[1].cowRageSlot + ", health " + cows[1].GetStat( BCS_Vitality )
 			+ ", the upper one is cow " + cows[2].cowRageSlot + ", health " + cows[2].GetStat( BCS_Vitality ) );
+		LogChannel( 'CowRage', "mega cow: the place is " + VecDistance2D( pos, geralt ) + " m from Geralt, " + VecDistance2D( pos, cows[0].GetWorldPosition() ) + " m from the lower cow" );
 		return true;
+	}
+
+	// The ways end in the place of the lower cow, so they also say where the upper cows begin
+	private function LoadStart()
+	{
+		startFps = CowRagePath( CowRageTowerStartAnim( 1 ), startMiddle );
+		startOwn = CowRagePath( CowRageTowerStartAnim( 2 ), startUpper ) > 0.0f && startFps > 0.0f
+			&& startMiddle.Size() > 1 && startUpper.Size() > 1;
+		if ( startOwn )
+			startOwn = VecLength2D( StartWayEnd( 1 ) ) > 0.1f && VecLength2D( StartWayEnd( 2 ) ) > 0.1f;
+	}
+
+	private function StartWayEnd( role : int ) : Vector
+	{
+		if ( role == 1 )
+			return startMiddle[ startMiddle.Size() - 1 ];
+		if ( role == 2 )
+			return startUpper[ startUpper.Size() - 1 ];
+		return Vector( 0.0f, 0.0f, 0.0f, 0.0f );
+	}
+
+	// Where the cow looks in the first frame, "heading" = where the lower one looks
+	private function StartHeading( heading : float, role : int ) : float
+	{
+		var turn : Vector;
+
+		if ( startOwn )
+		{
+			turn = StartWayEnd( role );
+			return AngleNormalize( heading - turn.Z );
+		}
+		turn = CowRageTowerStartPlace( role );
+		return AngleNormalize( heading + turn.Z );
 	}
 
 	private function StartPlace( pos : Vector, heading : float, role : int ) : Vector
 	{
 		var place : Vector;
 
-		place = pos + CowRagePathStep( Vector( 0.0f, 0.0f, 0.0f, 0.0f ), CowRageTowerStartPlace( role ), heading );
+		if ( startOwn )
+			place = pos + CowRagePathStep( StartWayEnd( role ), Vector( 0.0f, 0.0f, 0.0f, 0.0f ), StartHeading( heading, role ) );
+		else
+			place = pos + CowRagePathStep( Vector( 0.0f, 0.0f, 0.0f, 0.0f ), CowRageTowerStartPlace( role ), heading );
 		CowRageOnGround( place );
 		return place;
 	}
@@ -435,6 +636,8 @@ class CCowRageTower
 	// All three cows must go to the tower or stay in it
 	public function IsWanted() : bool
 	{
+		if ( finish > 0 )
+			return phase == 2;
 		return phase == 2 && AreFit( theGame.GetEngineTimeAsSeconds() );
 	}
 
@@ -450,7 +653,24 @@ class CCowRageTower
 
 	public function IsUpper( cow : CNewNPC ) : bool
 	{
-		return built && cows.FindFirst( cow ) > 0;
+		return built && !cow.cowRageTowerLying && cows.FindFirst( cow ) > 0;		// a cow killed by the fall takes this damage itself
+	}
+
+	// An upper cow in the animation of the death of the lower one
+	public function IsFalling( cow : CNewNPC ) : bool
+	{
+		return finish == 2 && cows.FindFirst( cow ) > 0;
+	}
+
+	public function IsFinishing() : bool
+	{
+		return finish > 0;
+	}
+
+	// Of the last animation, s
+	public function GetFinishTime() : float
+	{
+		return ClampF( theGame.GetEngineTimeAsSeconds() - finishStart, 0.0f, finishEnd - finishStart );
 	}
 
 	// The cows stand in one point, so one blow can hit all three. Only the lower cow loses health and only once.
@@ -492,6 +712,16 @@ class CCowRageTower
 	{
 		var i : int;
 
+		if ( phase == 2 && finish > 0 )
+		{
+			// the lower cow can be dead, so the first cow in this frame does the work
+			if ( now != finishTick )
+			{
+				finishTick = now;
+				PlayFinish( now, delta );
+			}
+			return;
+		}
 		if ( phase != 2 || cow != cows[0] )
 			return;
 		if ( !built )
@@ -504,18 +734,17 @@ class CCowRageTower
 			Build( now );
 			return;
 		}
-		Hold();
+		if ( !starting || !startOwn )
+			Hold();
 		if ( starting )
 			PlayStart( now, delta );
 		else if ( !attacking && !thePlayer.IsAlive() )
-			Break( "Geralt is dead" );
+			Finish( "Geralt is dead", now );
 		else if ( attacking )
 			Attack( cow, now, delta );
-		else if ( CowRageMegaApproachTime() > 0.0f && now >= nextAttack + CowRageMegaApproachTime() )
-			Break( "did not reach Geralt" );
 	}
 
-	// The bodies do not move here: the start animation begins where the cows stand
+	// The start animation begins where the cows stand. The upper cows go under their bodies to the lower one during it.
 	private function Build( now : float )
 	{
 		var i      : int;
@@ -529,9 +758,6 @@ class CCowRageTower
 			cows[i].RemoveTimer( 'CowRageCollisionsTimer' );
 			cows[i].EnableCharacterCollisions( false );
 			cows[i].AddBuffImmunity_AllCritical( 'CowRageTower', true );
-			cows[i].TeleportWithRotation( cows[0].GetWorldPosition(), cows[0].GetWorldRotation() );
-			if ( !cows[i].CreateAttachment( cows[0] ) )
-				LogChannel( 'CowRage', "mega cow: cow " + i + " was not attached" );
 		}
 		cows[0].RemoveTimer( 'CowRageCollisionsTimer' );
 		cows[0].EnableCharacterCollisions( true );
@@ -551,14 +777,24 @@ class CCowRageTower
 		played = fps > 0.0f && path.Size() > 1;
 		for ( i = 0; i < cows.Size() && played; i += 1 )
 		{
-			blend = 0.0f;			// the entity of an upper cow has just been moved
-			if ( i == 0 )
-				blend = 0.2f;
+			blend = 0.2f;
+			if ( i > 0 && !startOwn )
+				blend = 0.0f;		// the cow is moved to the lower one in this frame
 			played = cows[i].CowRagePlaySlot( CowRageTowerStartAnim( i ), 'NPC_ANIM_SLOT', blend, 0.1f );
 		}
 		if ( played )
 		{
 			starting = true;
+			startBegin = now;
+			startPlaces.Clear();
+			startTurns.Clear();
+			for ( i = 0; i < cows.Size(); i += 1 )
+			{
+				startPlaces.PushBack( cows[i].GetWorldPosition() );
+				startTurns.PushBack( cows[i].GetHeading() );
+			}
+			if ( !startOwn )
+				Attach();
 			startEnd = now + ( path.Size() - 1 ) / fps;
 			loopAt = now + 0.5f;
 			return;
@@ -567,8 +803,56 @@ class CCowRageTower
 		LogChannel( 'CowRage', "mega cow: the animations megacow_start_1..3 did not start: they are not imported or have no path, the tower stands at once" );
 		for ( i = 0; i < cows.Size(); i += 1 )
 			cows[i].CowRagePlaySlot( '', 'NPC_ANIM_SLOT', 0.0f, 0.0f );
+		Attach();
 		SetLoops();
 		StartStand( now, 0.0f );
+	}
+
+	private function Attach()
+	{
+		var i : int;
+
+		for ( i = 1; i < cows.Size(); i += 1 )
+		{
+			cows[i].TeleportWithRotation( cows[0].GetWorldPosition(), cows[0].GetWorldRotation() );
+			if ( !cows[i].CreateAttachment( cows[0] ) )
+				LogChannel( 'CowRage', "mega cow: cow " + i + " was not attached" );
+		}
+		checkTime = theGame.GetEngineTimeAsSeconds();
+	}
+
+	// The place of an upper cow in this frame of the start animation. In the first 0.3 s the difference between the place
+	// where the cow really stood and the one from Blender goes away.
+	private function MoveOnStart( role : int, time : float )
+	{
+		var low     : Vector;
+		var point   : Vector;
+		var place   : Vector;
+		var rot     : EulerAngles;
+		var heading : float;
+		var part    : float;
+
+		low = cows[0].GetWorldPosition();
+		heading = StartHeading( cows[0].GetHeading(), role );
+		if ( role == 1 )
+			point = CowRagePathPoint( startMiddle, time * startFps );
+		else
+			point = CowRagePathPoint( startUpper, time * startFps );
+
+		place = low + CowRagePathStep( StartWayEnd( role ), point, heading );
+		part = ClampF( time / MaxF( 0.1f, startEnd - startBegin ), 0.0f, 1.0f );
+		place.Z = startPlaces[role].Z + ( low.Z - startPlaces[role].Z ) * part;
+		part = MaxF( 0.0f, 1.0f - time / 0.3f );
+		if ( part > 0.0f )
+		{
+			low = low + CowRagePathStep( StartWayEnd( role ), Vector( 0.0f, 0.0f, 0.0f, 0.0f ), heading );
+			low = startPlaces[role] - low;
+			low.Z = 0.0f;
+			place += low * part;
+		}
+		rot = cows[role].GetWorldRotation();
+		rot.Yaw = AngleNormalize( heading + point.Z + AngleDistance( startTurns[role], heading ) * part );
+		cows[role].TeleportWithRotation( place, rot );
 	}
 
 	// Stops one frame before the end, as the attack
@@ -580,8 +864,17 @@ class CCowRageTower
 			SetLoops();			// under the slot, it is seen when the slot ends
 		}
 		if ( now + delta < startEnd )
+		{
+			if ( startOwn )
+			{
+				MoveOnStart( 1, now - startBegin );
+				MoveOnStart( 2, now - startBegin );
+			}
 			return;
+		}
 		starting = false;
+		if ( startOwn )
+			Attach();
 		StartStand( now, 0.0f );
 	}
 
@@ -683,7 +976,7 @@ class CCowRageTower
 		if ( attacksLeft > 0 )
 			StartStand( now, CowRageMegaAttackPause() );
 		else
-			Break( "all attacks are made" );
+			Finish( "all attacks are made", now );
 	}
 
 	// The three animations of the attack begin in the same frame
@@ -822,36 +1115,28 @@ class CCowRageTower
 		mover.AddOneFrameRotationVelocity( turn );
 	}
 
-	// Dodge, Quen and the reaction of Geralt are counted by the game as for any other hit, see CowRageTouchHit.
-	// The damage is set in ReduceDamage.
 	private function Hit( cow : CNewNPC, part : int, time : float )
 	{
-		var data   : CPreAttackEventData;
 		var config : CCowRageConfig;
+		var damage : float;
+		var attack : name;
+		var parry  : bool;
 
 		config = CowRageConfig();
-		data.attackName = CowRageColliderAttack();
-		data.weaponSlot = 'r_weapon';
-		data.hitReactionType = config.colliderReaction;		// the same numbers as in EHitReactionType
-		data.swingType = (int)AST_Horizontal;
-		data.swingDir = (int)ASD_LeftRight;
-		data.Damage_Hostile = true;
-		data.Can_Parry_Attack = config.colliderParry;
-		data.canBeDodged = config.colliderDodge;
-		LogChannel( 'CowRage', "mega cow: cow " + ( cow.cowRageTowerRole + 1 ) + " touched Geralt with " + config.colliderBones[part] + ", time " + time );
-		cow.cowRageColliderDamage = CowRageColliderDamage();
+		damage = CowRageColliderDamage();
+		attack = CowRageColliderAttack();
+		parry = config.colliderParry;
 		if ( attackKind == 1 )
 		{
-			cow.cowRageColliderDamage = CowRageMega2Damage();
+			damage = CowRageMega2Damage();
 			if ( cow.cowRageMegaAttack != '' )
 			{
-				data.attackName = cow.cowRageMegaAttack;
-				data.Can_Parry_Attack = cow.cowRageMegaParry;
+				attack = cow.cowRageMegaAttack;
+				parry = cow.cowRageMegaParry;
 			}
 		}
-		cow.cowRageColliderHit = true;
-		cow.CowRageTouchHit( thePlayer, data, CowRageTowerAttackAnim( attackKind, cow.cowRageTowerRole ), time );
-		cow.cowRageColliderHit = false;
+		LogChannel( 'CowRage', "mega cow: cow " + ( cow.cowRageTowerRole + 1 ) + " touched Geralt with " + config.colliderBones[part] + ", time " + time );
+		cow.CowRageColliderTouch( damage, attack, parry, CowRageTowerAttackAnim( attackKind, cow.cowRageTowerRole ), time );
 	}
 
 	// The blow is made, the other cows do not hit in their events that go now
@@ -945,11 +1230,204 @@ class CCowRageTower
 			+ VecDistance2D( thePlayer.GetWorldPosition(), place ) + " m" );
 	}
 
+	// ------------------------------------------------ the end
+
+	// The time is over
+	private function Finish( reason : string, now : float )
+	{
+		if ( !StartFinish( 1, now ) )
+			Break( reason );
+		else
+			LogChannel( 'CowRage', "mega cow: " + reason );
+	}
+
+	// Called before the game counts the death: it can stop the tree of this cow at once, and that must not break the tower
+	public function LowerDies( cow : CNewNPC )
+	{
+		dying = false;
+		if ( phase != 2 || !built || starting || finish > 0 || cows.Size() < 3 || cow.cowRageOverGraph )
+			return;
+		dying = cow == cows[0] && cows[1] && cows[1].IsAlive() && cows[2] && cows[2].IsAlive();
+	}
+
+	// The lower cow plays its part of the common animation instead of the usual death. "time" = its length.
+	public function StartDeath( cow : CNewNPC, out time : float ) : bool
+	{
+		if ( !dying || cow != cows[0] )
+			return false;
+		dying = false;
+		if ( !StartFinish( 2, theGame.GetEngineTimeAsSeconds() ) )
+		{
+			Break( "cow " + cow.cowRageSlot + " is killed" );
+			return false;
+		}
+		time = finishEnd - finishStart;
+
+		// the last pose is the same as in the usual death animation, but there it is counted from the place where the cow stood
+		cow.cowRageTowerBody = true;
+		cow.cowRageTowerBodyPlace = finishPlace;
+		cow.AddTimer( 'CowRageTowerBodyTimer', 0.0f, true );
+		return true;
+	}
+
+	// All three animations begin in the same frame, from the pose of the tower
+	private function StartFinish( kind : int, now : float ) : bool
+	{
+		var i      : int;
+		var played : bool;
+
+		finishFps = CowRagePath( CowRageTowerFinishAnim( kind, 0 ), finishLow );
+		if ( finishFps <= 0.0f || finishLow.Size() < 2
+			|| CowRagePath( CowRageTowerFinishAnim( kind, 1 ), finishMiddle ) <= 0.0f || finishMiddle.Size() < 2
+			|| CowRagePath( CowRageTowerFinishAnim( kind, 2 ), finishUpper ) <= 0.0f || finishUpper.Size() < 2 )
+		{
+			LogChannel( 'CowRage', "mega cow: no path for the animations " + CowRageTowerFinishAnim( kind, 0 ) + ", _2, _3" );
+			return false;
+		}
+
+		finishPlace = cows[0].GetWorldPosition();
+		finishHeading = cows[0].GetHeading();
+		played = true;
+		for ( i = 0; i < cows.Size(); i += 1 )
+		{
+			if ( i > 0 && cows[i].HasAttachment() )
+				cows[i].BreakAttachment();
+			cows[i].cowRageMegaTouch = 0;
+			cows[i].cowRageMegaTurn = false;
+			cows[i].cowRageTowerHurt = false;
+			cows[i].CowRageSetReviveSpeed( 1.0f );
+			if ( cows[i].cowRageOverGraph )
+				cows[i].CowRageSetLoop( CowRageIdleAnim() );		// it hides the slots
+			if ( !cows[i].CowRagePlaySlot( CowRageTowerFinishAnim( kind, i ), 'NPC_ANIM_SLOT', 0.2f, 0.2f ) )
+			{
+				played = false;
+				LogChannel( 'CowRage', "mega cow: the animation " + CowRageTowerFinishAnim( kind, i ) + " did not start" );
+			}
+		}
+		if ( !played )
+			return false;
+
+		finish = kind;
+		attacking = false;
+		standing = false;
+		speed = 1.0f;
+		finishStart = now;
+		finishEnd = now + ( finishLow.Size() - 1 ) / finishFps;
+		finishTick = now;
+		loopAt = now + 0.5f;
+		finishShifts.Clear();
+		for ( i = 0; i < cows.Size(); i += 1 )
+			finishShifts.PushBack( FinishShift( i ) );
+		LogChannel( 'CowRage', "mega cow: falls apart, animation " + CowRageTowerFinishAnim( kind, 0 ) + ", _2, _3" );
+		return true;
+	}
+
+	private function FinishPoint( role : int, time : float ) : Vector
+	{
+		if ( role == 1 )
+			return CowRagePathPoint( finishMiddle, time * finishFps );
+		if ( role == 2 )
+			return CowRagePathPoint( finishUpper, time * finishFps );
+		return CowRagePathPoint( finishLow, time * finishFps );
+	}
+
+	// The last place of an upper cow can be in a wall or behind an edge: then it comes down nearer to the tower
+	private function FinishShift( role : int ) : Vector
+	{
+		var way   : Vector;
+		var place : Vector;
+		var i     : int;
+
+		if ( role == 0 )
+			return Vector( 0.0f, 0.0f, 0.0f, 0.0f );
+		way = CowRagePathStep( Vector( 0.0f, 0.0f, 0.0f, 0.0f ), FinishPoint( role, finishEnd - finishStart ), finishHeading );
+		for ( i = 4; i > 0; i -= 1 )
+		{
+			place = finishPlace + way * ( 0.25f * i );
+			if ( CowRageOnGround( place ) && IsFree( finishPlace, place, cows[role].GetRadius() ) )
+				return place - finishPlace - way;
+		}
+		LogChannel( 'CowRage', "mega cow: no free place for cow " + cows[role].cowRageSlot + ", it comes down where the tower stood" );
+		return way * -1.0f;
+	}
+
+	private function MoveOnFinish( role : int, time : float )
+	{
+		var point : Vector;
+		var place : Vector;
+		var fall  : Vector;
+		var rot   : EulerAngles;
+		var part  : float;
+
+		point = FinishPoint( role, time );
+		place = finishPlace + CowRagePathStep( Vector( 0.0f, 0.0f, 0.0f, 0.0f ), point, finishHeading );
+		if ( role > 0 )
+		{
+			fall = CowRageTowerFallTime( finish, role );
+			part = ClampF( ( time - fall.X ) / ( fall.Y - fall.X ), 0.0f, 1.0f );
+			place += finishShifts[role] * part;
+		}
+		rot = cows[role].GetWorldRotation();
+		rot.Yaw = AngleNormalize( finishHeading + point.Z );
+		cows[role].TeleportWithRotation( place, rot );
+	}
+
+	private function PlayFinish( now : float, delta : float )
+	{
+		var i    : int;
+		var time : float;
+
+		if ( loopAt > 0.0f && now >= loopAt )
+		{
+			loopAt = 0.0f;
+			for ( i = 0; i < cows.Size(); i += 1 )
+			{
+				if ( cows[i] )
+					cows[i].CowRageSetLoop( CowRageIdleAnim() );		// under the slot, it is seen when the slot ends
+			}
+		}
+
+		// stops one frame before the end, as the other animations
+		time = now - finishStart;
+		if ( now + delta >= finishEnd )
+			time = finishEnd - finishStart;
+		for ( i = 1; i < cows.Size(); i += 1 )
+		{
+			if ( cows[i] && cows[i].IsAlive() && cows[i].cowRageTowerReady )
+				MoveOnFinish( i, time );
+		}
+		// the lower cow stands on its place until it is killed, the lying body is moved in CowRageDeathEndTimer
+		if ( finish == 2 && cows[0] && !cows[0].cowRageFallen )
+			MoveOnFinish( 0, time );
+
+		if ( now + delta >= finishEnd )
+		{
+			loopAt = -1.0f;			// played to the end, see Break
+			Break( "it has fallen apart" );
+		}
+	}
+
 	// The cow leaves the tower or its tree is interrupted
 	public function Leave( cow : CNewNPC )
 	{
-		if ( phase == 0 || cows.FindFirst( cow ) < 0 )
+		var i : int;
+
+		if ( phase == 0 || cows.FindFirst( cow ) < 0 || ( dying && cow == cows[0] ) )
 			return;
+		if ( finish > 0 )
+		{
+			// the others play the last animation to the end, the body of the lower cow too
+			cow.cowRageTowerReady = false;
+			if ( finish == 2 )
+				return;
+			for ( i = 0; i < cows.Size(); i += 1 )
+			{
+				if ( cows[i] && cows[i].IsAlive() && cows[i].cowRageTowerReady )
+					return;
+			}
+			Break( "all cows are interrupted" );
+			return;
+		}
 		if ( cow.IsAlive() )
 			Break( "cow " + cow.cowRageSlot + " is interrupted" );
 		else
@@ -957,13 +1435,15 @@ class CCowRageTower
 	}
 
 	// The end of the ability: all cows are on the ground. A dead cow keeps its death animation.
-	// The upper cows get to their places of the start animation, if they are free: three bodies do not fit in one point.
+	// If the last animation was not played, the upper cows get to their places of the start animation, if they are free:
+	// three bodies do not fit in one point.
 	public function Break( reason : string )
 	{
 		var i      : int;
 		var now    : float;
 		var killed : bool;
 		var was    : bool;
+		var played : bool;			// the last animation, to the end
 		var pos    : Vector;
 		var place  : Vector;
 		var turn   : EulerAngles;
@@ -972,6 +1452,7 @@ class CCowRageTower
 			return;
 		now = theGame.GetEngineTimeAsSeconds();
 		was = built;
+		played = finish > 0 && loopAt < 0.0f;
 		phase = 0;
 		built = false;
 		next = now + CowRageMegaCooldown();
@@ -997,14 +1478,18 @@ class CCowRageTower
 			cows[i].CowRageSetReviveSpeed( 1.0f );
 			if ( !cows[i].IsAlive() )
 				continue;
-			cows[i].CowRagePlaySlot( '', 'NPC_ANIM_SLOT', 0.0f, 0.0f );
+			if ( !played )
+				cows[i].CowRagePlaySlot( '', 'NPC_ANIM_SLOT', 0.0f, 0.0f );
 			cows[i].CowRageSetLoop( CowRageIdleAnim() );
-			if ( i > 0 )
+			if ( i > 0 && finish == 2 && !cows[i].cowRageTowerHurt )
+				LogChannel( 'CowRage', "no 'mega_damage' event in the animation " + CowRageTowerFinishAnim( 2, i ) + ", the cow lost no health" );
+			if ( i > 0 && finish == 0 )
 			{
 				pos = cows[i].GetWorldPosition();
 				turn = cows[i].GetWorldRotation();
 				place = StartPlace( pos, cows[i].GetHeading(), i );
-				if ( IsFree( pos, place, cows[i].GetRadius() ) )
+				// during the start animation they have their own places already
+				if ( !( starting && startOwn ) && IsFree( pos, place, cows[i].GetRadius() ) )
 					cows[i].TeleportWithRotation( place, turn );
 				if ( killed )
 					cows[i].AddTimer( 'CowRageTowerFallTimer', 0.05f, false );
@@ -1017,6 +1502,9 @@ class CCowRageTower
 		starting = false;
 		attacking = false;
 		standing = false;
+		dying = false;
+		finish = 0;
+		loopAt = 0.0f;
 	}
 }
 
@@ -1032,6 +1520,29 @@ function CowRageGetColliders() : CCowRageColliders
 		cowRageColliders.Setup( this );
 	}
 	return cowRageColliders;
+}
+
+// A collider touches Geralt. Dodge, Quen and his reaction are counted by the game as for any other hit, see CowRageTouchHit.
+// The damage is a part of his health, it is set in ReduceDamage.
+@addMethod(CNewNPC)
+function CowRageColliderTouch( damage : float, attack : name, parry : bool, animation : name, time : float )
+{
+	var data   : CPreAttackEventData;
+	var config : CCowRageConfig;
+
+	config = CowRageConfig();
+	data.attackName = attack;
+	data.weaponSlot = 'r_weapon';
+	data.hitReactionType = config.colliderReaction;		// the same numbers as in EHitReactionType
+	data.swingType = (int)AST_Horizontal;
+	data.swingDir = (int)ASD_LeftRight;
+	data.Damage_Hostile = true;
+	data.Can_Parry_Attack = parry;
+	data.canBeDodged = config.colliderDodge;
+	cowRageColliderDamage = damage;
+	cowRageColliderHit = true;
+	CowRageTouchHit( thePlayer, data, animation, time );
+	cowRageColliderHit = false;
 }
 
 // This cow is in ColliderCows, 1 = the lower one
